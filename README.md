@@ -1,3 +1,3 @@
-# medication_reminder_app
+# Medication Reminder App
 
-A new Flutter project.
+A cross-platform Flutter app that helps you keep track of daily medications, dosages, reminder times, low-stock alerts, and adherence streaks.

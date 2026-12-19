@@ -1,0 +1,421 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../models/medication.dart';
+import '../providers/medication_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/medication_icon.dart';
+
+class MedicationFormScreen extends StatefulWidget {
+  const MedicationFormScreen({super.key, this.existing});
+
+  final Medication? existing;
+
+  @override
+  State<MedicationFormScreen> createState() => _MedicationFormScreenState();
+}
+
+class _MedicationFormScreenState extends State<MedicationFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _dosageController;
+  late final TextEditingController _unitController;
+  late final TextEditingController _instructionsController;
+  late final TextEditingController _stockController;
+  late final TextEditingController _thresholdController;
+  late final TextEditingController _notesController;
+
+  late MedicationForm _form;
+  late int _colorValue;
+  late List<DoseTime> _times;
+  late List<int> _selectedDays;
+  late bool _isActive;
+
+  bool get _isEditing => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final med = widget.existing;
+    _nameController = TextEditingController(text: med?.name ?? '');
+    _dosageController = TextEditingController(text: med?.dosage ?? '1');
+    _unitController = TextEditingController(text: med?.unit ?? 'mg');
+    _instructionsController =
+        TextEditingController(text: med?.instructions ?? '');
+    _stockController =
+        TextEditingController(text: (med?.stockCount ?? 30).toString());
+    _thresholdController =
+        TextEditingController(text: (med?.lowStockThreshold ?? 7).toString());
+    _notesController = TextEditingController(text: med?.notes ?? '');
+
+    _form = med?.form ?? MedicationForm.tablet;
+    _colorValue = med?.colorValue ?? AppTheme.medicationPalette.first.toARGB32();
+    _times = med != null
+        ? [...med.scheduleTimes]
+        : [const DoseTime(hour: 9, minute: 0)];
+    _selectedDays = med != null ? [...med.daysOfWeek] : [];
+    _isActive = med?.isActive ?? true;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _dosageController.dispose();
+    _unitController.dispose();
+    _instructionsController.dispose();
+    _stockController.dispose();
+    _thresholdController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addReminderTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 12, minute: 0),
+    );
+    if (picked == null) return;
+    final doseTime = DoseTime.fromTimeOfDay(picked);
+    if (_times.contains(doseTime)) return;
+    setState(() {
+      _times = [..._times, doseTime]
+        ..sort((a, b) => a.totalMinutes.compareTo(b.totalMinutes));
+    });
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (_times.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please add at least one reminder time.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final controller = context.read<MedicationController>();
+    final med = Medication(
+      id: widget.existing?.id ?? '',
+      name: _nameController.text.trim(),
+      dosage: _dosageController.text.trim(),
+      unit: _unitController.text.trim(),
+      form: _form,
+      instructions: _instructionsController.text.trim(),
+      colorValue: _colorValue,
+      stockCount: int.tryParse(_stockController.text.trim()) ?? 0,
+      lowStockThreshold: int.tryParse(_thresholdController.text.trim()) ?? 7,
+      scheduleTimes: _times,
+      daysOfWeek: _selectedDays..sort(),
+      isActive: _isActive,
+      notes: _notesController.text.trim(),
+      createdAt: widget.existing?.createdAt ?? DateTime.now(),
+    );
+
+    if (_isEditing) {
+      await controller.updateMedication(med);
+    } else {
+      await controller.addMedication(med);
+    }
+
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final selectedColor = Color(_colorValue);
+    const dayLabels = {
+      1: 'M',
+      2: 'T',
+      3: 'W',
+      4: 'T',
+      5: 'F',
+      6: 'S',
+      7: 'S',
+    };
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isEditing ? 'Edit Medication' : 'Add Medication'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton(
+              onPressed: _save,
+              child: const Text('Save'),
+            ),
+          ),
+        ],
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+          children: [
+            // Live preview card
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    MedicationIcon(form: _form, color: selectedColor, size: 50),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _nameController.text.trim().isEmpty
+                                ? 'Medication Name'
+                                : _nameController.text.trim(),
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${_dosageController.text.trim()} ${_unitController.text.trim()} • ${_form.label}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            TextFormField(
+              controller: _nameController,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Medication name',
+                hintText: 'e.g., Metformin, Vitamin D3',
+              ),
+              onChanged: (_) => setState(() {}),
+              validator: (v) => (v == null || v.trim().isEmpty)
+                  ? 'Please enter a medication name'
+                  : null,
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    controller: _dosageController,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Dosage',
+                      hintText: '500',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Required'
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _unitController,
+                    decoration: const InputDecoration(
+                      labelText: 'Unit',
+                      hintText: 'mg',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Form',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final f in MedicationForm.values)
+                  ChoiceChip(
+                    avatar: Icon(
+                      MedicationIcon.iconForForm(f),
+                      size: 16,
+                    ),
+                    label: Text(f.label),
+                    selected: _form == f,
+                    onSelected: (_) => setState(() => _form = f),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Color',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final color in AppTheme.medicationPalette)
+                  GestureDetector(
+                    onTap: () =>
+                        setState(() => _colorValue = color.toARGB32()),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _colorValue == color.toARGB32()
+                              ? theme.colorScheme.onSurface
+                              : Colors.transparent,
+                          width: 2.5,
+                        ),
+                      ),
+                      child: _colorValue == color.toARGB32()
+                          ? const Icon(
+                              Icons.check_rounded,
+                              color: Colors.white,
+                              size: 18,
+                            )
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Reminder times',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _addReminderTime,
+                  icon: const Icon(Icons.add_alarm_rounded, size: 18),
+                  label: const Text('Add time'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final time in _times)
+                  InputChip(
+                    avatar: const Icon(Icons.schedule_rounded, size: 16),
+                    label: Text(time.toFormattedString()),
+                    onDeleted: _times.length > 1
+                        ? () => setState(() => _times.remove(time))
+                        : null,
+                  ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Days',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _selectedDays = []),
+                  child: Text(
+                    _selectedDays.isEmpty ? 'Every day' : 'Set every day',
+                  ),
+                ),
+              ],
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                for (final entry in dayLabels.entries)
+                  ChoiceChip(
+                    label: Text(entry.value),
+                    selected: _selectedDays.isEmpty ||
+                        _selectedDays.contains(entry.key),
+                    onSelected: (selected) {
+                      setState(() {
+                        if (_selectedDays.isEmpty) {
+                          _selectedDays = [1, 2, 3, 4, 5, 6, 7]
+                            ..remove(entry.key);
+                        } else if (selected) {
+                          _selectedDays.add(entry.key);
+                          if (_selectedDays.length == 7) {
+                            _selectedDays = [];
+                          }
+                        } else if (_selectedDays.length > 1) {
+                          _selectedDays.remove(entry.key);
+                        }
+                      });
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            TextFormField(
+              controller: _instructionsController,
+              decoration: const InputDecoration(
+                labelText: 'Instructions',
+                hintText: 'e.g., Take with food, Before bedtime',
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _stockController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Current stock',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _thresholdController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Low stock alert at',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _notesController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Notes (optional)',
+                hintText: 'Doctor instructions, refill pharmacy, etc.',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

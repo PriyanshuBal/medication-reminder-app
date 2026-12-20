@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "254611852351",
+    "project_id": "medication-reminder-app-163a4",
+    "storage_bucket": "medication-reminder-app-163a4.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:254611852351:android:68f29a3262ff06de173c8a",
+        "android_client_info": {
+          "package_name": "com.medreminder.medication_reminder_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBTi-Xz8m_X2Udi-VjDGIUfeEFm63zhbao"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

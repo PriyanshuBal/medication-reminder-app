@@ -38,6 +38,7 @@ class MedicationController extends ChangeNotifier {
   Map<String, DoseLog> _doseLogs = {};
   DateTime _selectedDate = _stripTime(DateTime.now());
   bool _isLoading = true;
+  ThemeMode _themeMode = ThemeMode.dark;
 
   List<Medication> get medications => List.unmodifiable(_medications);
   List<Medication> get activeMedications =>
@@ -46,6 +47,17 @@ class MedicationController extends ChangeNotifier {
       _medications.where((m) => m.isActive && m.isLowStock).toList();
   DateTime get selectedDate => _selectedDate;
   bool get isLoading => _isLoading;
+  ThemeMode get themeMode => _themeMode;
+  bool get isDarkMode => _themeMode != ThemeMode.light;
+
+  Future<void> toggleThemeMode() async {
+    _themeMode =
+        _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    await _storage.saveThemeMode(
+      _themeMode == ThemeMode.dark ? 'dark' : 'light',
+    );
+    notifyListeners();
+  }
   bool get isWebNotificationsSupported =>
       _notifications.isWebNotificationsSupported;
   bool get isNotificationPermissionGranted =>
@@ -81,6 +93,12 @@ class MedicationController extends ChangeNotifier {
 
     await _notifications.initialize();
     final initialized = await _storage.hasInitialized();
+    final savedTheme = await _storage.loadThemeMode();
+    if (savedTheme == 'light') {
+      _themeMode = ThemeMode.light;
+    } else if (savedTheme == 'dark') {
+      _themeMode = ThemeMode.dark;
+    }
     _medications = await _storage.loadMedications();
     _doseLogs = await _storage.loadDoseLogs();
 

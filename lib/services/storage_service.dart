@@ -7,6 +7,17 @@ class StorageService {
   static const String _medicationsKey = 'medications_v1';
   static const String _doseLogsKey = 'dose_logs_v1';
   static const String _initializedKey = 'has_initialized_v1';
+  static const String _themeModeKey = 'theme_mode_v1';
+
+  Future<String?> loadThemeMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_themeModeKey);
+  }
+
+  Future<void> saveThemeMode(String mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_themeModeKey, mode);
+  }
 
   Future<bool> hasInitialized() async {
     final prefs = await SharedPreferences.getInstance();

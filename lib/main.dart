@@ -16,13 +16,17 @@ class MedicationReminderApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<MedicationController>(
       create: (_) => MedicationController()..initialize(),
-      child: MaterialApp(
-        title: 'Medication Reminder',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.lightTheme(),
-        darkTheme: AppTheme.darkTheme(),
-        themeMode: ThemeMode.system,
-        home: const HomeShell(),
+      child: Consumer<MedicationController>(
+        builder: (context, controller, _) {
+          return MaterialApp(
+            title: 'Medication Reminder',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme(),
+            darkTheme: AppTheme.darkTheme(),
+            themeMode: controller.themeMode,
+            home: const HomeShell(),
+          );
+        },
       ),
     );
   }

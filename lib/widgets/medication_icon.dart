@@ -26,12 +26,25 @@ class MedicationIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(size * 0.3),
+        color: color.withValues(alpha: isDark ? 0.14 : 0.12),
+        borderRadius: BorderRadius.circular(size * 0.28),
+        border: Border.all(
+          color: color.withValues(alpha: isDark ? 0.38 : 0.28),
+          width: 1,
+        ),
+        boxShadow: isDark
+            ? [
+                BoxShadow(
+                  color: color.withValues(alpha: 0.18),
+                  blurRadius: 10,
+                ),
+              ]
+            : null,
       ),
       child: Icon(
         iconForForm(form),

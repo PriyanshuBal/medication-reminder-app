@@ -6,6 +6,7 @@ import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adherence_ring.dart';
 import '../widgets/dose_card.dart';
+import '../widgets/hud_components.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -37,69 +38,110 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final controller = context.watch<MedicationController>();
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final adherenceRate = controller.getAdherenceRate(days: 30);
     final currentStreak = controller.currentStreak;
     final bestStreak = controller.bestStreak;
     final totalTaken = controller.totalTakenCount;
     final focusedDoses = controller.getDosesForDate(_focusedDay);
+    final ringColor = adherenceRate >= 0.8
+        ? (isDark ? AppTheme.statusTaken : AppTheme.statusTakenLight)
+        : adherenceRate >= 0.5
+            ? AppTheme.statusSnoozed
+            : AppTheme.statusSkipped;
 
     return CustomScrollView(
       slivers: [
-        const SliverAppBar(
-          floating: true,
-          title: Text('History & Adherence'),
-        ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    BreathingGlowDot(
+                      color: theme.colorScheme.primary,
+                      size: 6,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'ANALYTICS // 30-DAY WINDOW',
+                      style: AppTheme.hudLabelStyle(
+                        context,
+                        fontSize: 10,
+                        color: theme.colorScheme.primary,
+                        letterSpacing: 1.3,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'History & Adherence',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: AnimatedHudEntrance(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+              child: GlassHudCard(
+                padding: const EdgeInsets.all(16),
+                accentColor: ringColor,
+                showCornerTicks: true,
                 child: Row(
                   children: [
                     AdherenceRing(
                       progress: adherenceRate,
-                      size: 86,
-                      strokeWidth: 9,
-                      progressColor: adherenceRate >= 0.8
-                          ? AppTheme.statusTaken
-                          : adherenceRate >= 0.5
-                              ? AppTheme.statusSnoozed
-                              : AppTheme.statusSkipped,
+                      size: 90,
+                      strokeWidth: 8,
+                      progressColor: ringColor,
                     ),
-                    const SizedBox(width: 18),
+                    const SizedBox(width: 16),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '30-Day Adherence',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
+                            'ADHERENCE INDEX',
+                            style: AppTheme.hudLabelStyle(
+                              context,
+                              fontSize: 9.8,
+                              color: ringColor,
+                              letterSpacing: 1.3,
                             ),
                           ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 10),
                           Wrap(
                             spacing: 14,
-                            runSpacing: 8,
+                            runSpacing: 10,
                             children: [
                               _MiniStat(
-                                label: 'Current streak',
-                                value: '${currentStreak}d',
+                                label: 'STREAK',
+                                value: '${currentStreak}D',
                                 icon: Icons.local_fire_department_rounded,
                                 color: AppTheme.statusSnoozed,
                               ),
                               _MiniStat(
-                                label: 'Best streak',
-                                value: '${bestStreak}d',
+                                label: 'BEST',
+                                value: '${bestStreak}D',
                                 icon: Icons.emoji_events_rounded,
                                 color: theme.colorScheme.primary,
                               ),
                               _MiniStat(
-                                label: 'Total taken',
+                                label: 'TAKEN',
                                 value: '$totalTaken',
-                                icon: Icons.check_circle_rounded,
-                                color: AppTheme.statusTaken,
+                                icon: Icons.verified_rounded,
+                                color: isDark
+                                    ? AppTheme.statusTaken
+                                    : AppTheme.statusTakenLight,
                               ),
                             ],
                           ),
@@ -113,10 +155,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
           ),
         ),
         SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Card(
-              child: Padding(
+          child: AnimatedHudEntrance(
+            delayMs: 80,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: GlassHudCard(
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   children: [
@@ -128,9 +171,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           icon: const Icon(Icons.chevron_left_rounded),
                         ),
                         Text(
-                          DateFormat('MMMM yyyy').format(_displayedMonth),
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
+                          DateFormat('MMMM yyyy')
+                              .format(_displayedMonth)
+                              .toUpperCase(),
+                          style: AppTheme.hudLabelStyle(
+                            context,
+                            fontSize: 12.5,
+                            color: theme.colorScheme.onSurface,
+                            letterSpacing: 1.5,
                           ),
                         ),
                         IconButton(
@@ -147,22 +195,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       onSelectDay: (day) => setState(() => _focusedDay = day),
                     ),
                     const SizedBox(height: 12),
-                    const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 14,
+                      runSpacing: 6,
                       children: [
                         _LegendDot(
-                          color: AppTheme.statusTaken,
-                          label: 'All taken',
+                          color: isDark
+                              ? AppTheme.statusTaken
+                              : AppTheme.statusTakenLight,
+                          label: 'COMPLETE',
                         ),
-                        SizedBox(width: 14),
-                        _LegendDot(
+                        const _LegendDot(
                           color: AppTheme.statusSnoozed,
-                          label: 'Partial',
+                          label: 'PARTIAL',
                         ),
-                        SizedBox(width: 14),
-                        _LegendDot(
+                        const _LegendDot(
                           color: AppTheme.statusSkipped,
-                          label: 'Missed',
+                          label: 'MISSED',
                         ),
                       ],
                     ),
@@ -174,28 +224,26 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-            child: Text(
-              DateFormat('EEEE, MMM d').format(_focusedDay),
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
+            child: HudSectionHeader(
+              title: DateFormat('EEEE, MMM d').format(_focusedDay),
+              counter: focusedDoses.isEmpty
+                  ? '00'
+                  : focusedDoses.length.toString().padLeft(2, '0'),
             ),
           ),
         ),
         if (focusedDoses.isEmpty)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Center(
-                    child: Text(
-                      'No doses scheduled on this day.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
+              child: GlassHudCard(
+                padding: const EdgeInsets.all(20),
+                child: Center(
+                  child: Text(
+                    'No doses logged on this cycle.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
@@ -204,7 +252,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
             sliver: SliverList.separated(
               itemCount: focusedDoses.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -244,26 +292,29 @@ class _MiniStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: color),
-        const SizedBox(width: 4),
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 5),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               value,
-              style: theme.textTheme.labelLarge?.copyWith(
+              style: AppTheme.monoStyle(
+                context,
+                fontSize: 13.5,
                 fontWeight: FontWeight.w800,
+                color: color,
               ),
             ),
             Text(
               label,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontSize: 10,
+              style: AppTheme.hudLabelStyle(
+                context,
+                fontSize: 8.5,
+                letterSpacing: 1.0,
               ),
             ),
           ],
@@ -289,20 +340,24 @@ class _CalendarGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final firstDay = DateTime(month.year, month.month, 1);
     final daysInMonth = DateUtils.getDaysInMonth(month.year, month.month);
-    final leadingEmpty = firstDay.weekday - 1; // Monday-first grid
+    final leadingEmpty = firstDay.weekday - 1;
     final today = DateUtils.dateOnly(DateTime.now());
     const weekdays = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
     final cells = <Widget>[
-      for (final w in weekdays)
+      for (var i = 0; i < weekdays.length; i++)
         Center(
           child: Text(
-            w,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w700,
+            weekdays[i],
+            style: AppTheme.hudLabelStyle(
+              context,
+              fontSize: 10,
+              color: i == 6
+                  ? (isDark ? AppTheme.cyberPurple : AppTheme.lightPurple)
+                  : theme.colorScheme.onSurfaceVariant,
             ),
           ),
         ),
@@ -313,6 +368,7 @@ class _CalendarGrid extends StatelessWidget {
           DateTime(month.year, month.month, day),
           today,
           theme,
+          isDark,
         ),
     ];
 
@@ -331,47 +387,74 @@ class _CalendarGrid extends StatelessWidget {
     DateTime date,
     DateTime today,
     ThemeData theme,
+    bool isDark,
   ) {
     final summary = controller.getSummaryForDate(date);
     final isSelected = DateUtils.isSameDay(date, focusedDay);
+    final isToday = DateUtils.isSameDay(date, today);
     final isPastOrToday = !date.isAfter(today);
 
     Color? bgColor;
+    Color? borderColor;
     Color textColor = theme.colorScheme.onSurface;
 
     if (summary.hasDoses && isPastOrToday) {
       if (summary.isPerfect) {
-        bgColor = AppTheme.statusTaken.withValues(alpha: 0.18);
-        textColor = AppTheme.statusTaken;
+        final c = isDark ? AppTheme.statusTaken : AppTheme.statusTakenLight;
+        bgColor = c.withValues(alpha: 0.16);
+        borderColor = c.withValues(alpha: 0.35);
+        textColor = c;
       } else if (summary.takenCount > 0) {
-        bgColor = AppTheme.statusSnoozed.withValues(alpha: 0.2);
+        bgColor = AppTheme.statusSnoozed.withValues(alpha: 0.18);
+        borderColor = AppTheme.statusSnoozed.withValues(alpha: 0.38);
         textColor = AppTheme.statusSnoozed;
       } else if (date.isBefore(today)) {
         bgColor = AppTheme.statusSkipped.withValues(alpha: 0.16);
+        borderColor = AppTheme.statusSkipped.withValues(alpha: 0.38);
         textColor = AppTheme.statusSkipped;
       }
     }
 
-    if (isSelected) {
-      bgColor = theme.colorScheme.primary;
-      textColor = Colors.white;
+    if (isToday && !isSelected) {
+      borderColor = theme.colorScheme.primary;
     }
 
-    return Material(
-      color: bgColor ?? Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: () => onSelectDay(date),
-        borderRadius: BorderRadius.circular(10),
+    if (isSelected) {
+      bgColor = theme.colorScheme.primary;
+      borderColor = theme.colorScheme.primary;
+      textColor = isDark ? const Color(0xFF041318) : Colors.white;
+    }
+
+    return GestureDetector(
+      onTap: () => onSelectDay(date),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        decoration: BoxDecoration(
+          color: bgColor ?? Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: borderColor != null
+              ? Border.all(color: borderColor, width: isToday ? 1.3 : 0.8)
+              : null,
+          boxShadow: isSelected && isDark
+              ? [
+                  BoxShadow(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.32),
+                    blurRadius: 8,
+                  ),
+                ]
+              : null,
+        ),
         child: Center(
           child: Text(
             '${date.day}',
-            style: TextStyle(
-              fontSize: 13,
+            style: AppTheme.monoStyle(
+              context,
+              fontSize: 12.5,
               fontWeight: isSelected || summary.hasDoses
-                  ? FontWeight.w700
+                  ? FontWeight.w800
                   : FontWeight.w500,
               color: textColor,
+              letterSpacing: 0,
             ),
           ),
         ),
@@ -392,16 +475,18 @@ class _LegendDot extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: 8,
-          height: 8,
+          width: 7,
+          height: 7,
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 5),
         Text(
           label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+          style: AppTheme.hudLabelStyle(
+            context,
+            fontSize: 9,
+            letterSpacing: 1.0,
+          ),
         ),
       ],
     );

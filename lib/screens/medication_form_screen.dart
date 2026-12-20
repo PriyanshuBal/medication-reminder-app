@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../models/medication.dart';
 import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hud_components.dart';
 import '../widgets/medication_icon.dart';
 
 class MedicationFormScreen extends StatefulWidget {
@@ -48,7 +49,8 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
     _notesController = TextEditingController(text: med?.notes ?? '');
 
     _form = med?.form ?? MedicationForm.tablet;
-    _colorValue = med?.colorValue ?? AppTheme.medicationPalette.first.toARGB32();
+    _colorValue =
+        med?.colorValue ?? AppTheme.medicationPalette.first.toARGB32();
     _times = med != null
         ? [...med.scheduleTimes]
         : [const DoseTime(hour: 9, minute: 0)];
@@ -86,10 +88,7 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
     if (!_formKey.currentState!.validate()) return;
     if (_times.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please add at least one reminder time.'),
-          behavior: SnackBarBehavior.floating,
-        ),
+        const SnackBar(content: Text('Please add at least one reminder time.')),
       );
       return;
     }
@@ -143,28 +142,37 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
               onPressed: _save,
-              child: const Text('Save'),
+              child: const Text('SAVE'),
             ),
           ),
         ],
       ),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-          children: [
-            // Live preview card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
+      body: HudGridBackground(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+            children: [
+              GlassHudCard(
+                accentColor: selectedColor,
+                showCornerTicks: true,
                 child: Row(
                   children: [
-                    MedicationIcon(form: _form, color: selectedColor, size: 50),
+                    MedicationIcon(form: _form, color: selectedColor, size: 52),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Text(
+                            'PREVIEW // ${_form.label.toUpperCase()}',
+                            style: AppTheme.hudLabelStyle(
+                              context,
+                              fontSize: 9.2,
+                              color: selectedColor,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
                           Text(
                             _nameController.text.trim().isEmpty
                                 ? 'Medication Name'
@@ -175,8 +183,10 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '${_dosageController.text.trim()} ${_unitController.text.trim()} • ${_form.label}',
-                            style: theme.textTheme.bodySmall?.copyWith(
+                            '${_dosageController.text.trim()} ${_unitController.text.trim()}  •  ${_times.length} reminder${_times.length == 1 ? '' : 's'}/day',
+                            style: AppTheme.monoStyle(
+                              context,
+                              fontSize: 11,
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
@@ -186,234 +196,258 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 18),
-            TextFormField(
-              controller: _nameController,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Medication name',
-                hintText: 'e.g., Metformin, Vitamin D3',
-              ),
-              onChanged: (_) => setState(() {}),
-              validator: (v) => (v == null || v.trim().isEmpty)
-                  ? 'Please enter a medication name'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: TextFormField(
-                    controller: _dosageController,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Dosage',
-                      hintText: '500',
-                    ),
-                    onChanged: (_) => setState(() {}),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Required'
-                        : null,
-                  ),
+              const SizedBox(height: 18),
+              TextFormField(
+                controller: _nameController,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Medication name',
+                  hintText: 'e.g., Metformin, Vitamin D3',
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _unitController,
-                    decoration: const InputDecoration(
-                      labelText: 'Unit',
-                      hintText: 'mg',
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'Form',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
+                onChanged: (_) => setState(() {}),
+                validator: (v) => (v == null || v.trim().isEmpty)
+                    ? 'Please enter a medication name'
+                    : null,
               ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final f in MedicationForm.values)
-                  ChoiceChip(
-                    avatar: Icon(
-                      MedicationIcon.iconForForm(f),
-                      size: 16,
-                    ),
-                    label: Text(f.label),
-                    selected: _form == f,
-                    onSelected: (_) => setState(() => _form = f),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Text(
-              'Color',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final color in AppTheme.medicationPalette)
-                  GestureDetector(
-                    onTap: () =>
-                        setState(() => _colorValue = color.toARGB32()),
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _colorValue == color.toARGB32()
-                              ? theme.colorScheme.onSurface
-                              : Colors.transparent,
-                          width: 2.5,
-                        ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: TextFormField(
+                      controller: _dosageController,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Dosage',
+                        hintText: '500',
                       ),
-                      child: _colorValue == color.toARGB32()
-                          ? const Icon(
-                              Icons.check_rounded,
-                              color: Colors.white,
-                              size: 18,
-                            )
+                      onChanged: (_) => setState(() {}),
+                      validator: (v) => (v == null || v.trim().isEmpty)
+                          ? 'Required'
                           : null,
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Reminder times',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: _addReminderTime,
-                  icon: const Icon(Icons.add_alarm_rounded, size: 18),
-                  label: const Text('Add time'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final time in _times)
-                  InputChip(
-                    avatar: const Icon(Icons.schedule_rounded, size: 16),
-                    label: Text(time.toFormattedString()),
-                    onDeleted: _times.length > 1
-                        ? () => setState(() => _times.remove(time))
-                        : null,
-                  ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Days',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => setState(() => _selectedDays = []),
-                  child: Text(
-                    _selectedDays.isEmpty ? 'Every day' : 'Set every day',
-                  ),
-                ),
-              ],
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                for (final entry in dayLabels.entries)
-                  ChoiceChip(
-                    label: Text(entry.value),
-                    selected: _selectedDays.isEmpty ||
-                        _selectedDays.contains(entry.key),
-                    onSelected: (selected) {
-                      setState(() {
-                        if (_selectedDays.isEmpty) {
-                          _selectedDays = [1, 2, 3, 4, 5, 6, 7]
-                            ..remove(entry.key);
-                        } else if (selected) {
-                          _selectedDays.add(entry.key);
-                          if (_selectedDays.length == 7) {
-                            _selectedDays = [];
-                          }
-                        } else if (_selectedDays.length > 1) {
-                          _selectedDays.remove(entry.key);
-                        }
-                      });
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            TextFormField(
-              controller: _instructionsController,
-              decoration: const InputDecoration(
-                labelText: 'Instructions',
-                hintText: 'e.g., Take with food, Before bedtime',
-              ),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _stockController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Current stock',
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _unitController,
+                      decoration: const InputDecoration(
+                        labelText: 'Unit',
+                        hintText: 'mg',
+                      ),
+                      onChanged: (_) => setState(() {}),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextFormField(
-                    controller: _thresholdController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Low stock alert at',
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'FORM',
+                style: AppTheme.hudLabelStyle(context, fontSize: 10.5),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final f in MedicationForm.values)
+                    ChoiceChip(
+                      avatar: Icon(
+                        MedicationIcon.iconForForm(f),
+                        size: 16,
+                      ),
+                      label: Text(f.label),
+                      selected: _form == f,
+                      onSelected: (_) => setState(() => _form = f),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'ACCENT COLOR',
+                style: AppTheme.hudLabelStyle(context, fontSize: 10.5),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final color in AppTheme.medicationPalette)
+                    GestureDetector(
+                      onTap: () =>
+                          setState(() => _colorValue = color.toARGB32()),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _colorValue == color.toARGB32()
+                                ? theme.colorScheme.onSurface
+                                : Colors.transparent,
+                            width: 2.5,
+                          ),
+                          boxShadow: _colorValue == color.toARGB32()
+                              ? [
+                                  BoxShadow(
+                                    color: color.withValues(alpha: 0.45),
+                                    blurRadius: 10,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: _colorValue == color.toARGB32()
+                            ? const Icon(
+                                Icons.check_rounded,
+                                color: Color(0xFF041318),
+                                size: 18,
+                              )
+                            : null,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'REMINDER TIMES',
+                    style: AppTheme.hudLabelStyle(context, fontSize: 10.5),
+                  ),
+                  TextButton.icon(
+                    onPressed: _addReminderTime,
+                    icon: const Icon(Icons.add_alarm_rounded, size: 17),
+                    label: const Text('ADD TIME'),
+                    style: TextButton.styleFrom(
+                      textStyle: AppTheme.hudLabelStyle(context, fontSize: 10.2),
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _notesController,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Notes (optional)',
-                hintText: 'Doctor instructions, refill pharmacy, etc.',
+                ],
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final time in _times)
+                    InputChip(
+                      avatar: const Icon(Icons.schedule_rounded, size: 16),
+                      label: Text(
+                        time.toFormattedString(),
+                        style: AppTheme.monoStyle(context, fontSize: 12),
+                      ),
+                      onDeleted: _times.length > 1
+                          ? () => setState(() => _times.remove(time))
+                          : null,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'ACTIVE DAYS',
+                    style: AppTheme.hudLabelStyle(context, fontSize: 10.5),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _selectedDays = []),
+                    child: Text(
+                      _selectedDays.isEmpty ? 'EVERY DAY' : 'SET EVERY DAY',
+                      style: AppTheme.hudLabelStyle(
+                        context,
+                        fontSize: 10.2,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  for (final entry in dayLabels.entries)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 2),
+                        child: ChoiceChip(
+                          label: Center(
+                            child: Text(
+                              entry.value,
+                              style: AppTheme.monoStyle(context, fontSize: 11),
+                            ),
+                          ),
+                          padding: EdgeInsets.zero,
+                          showCheckmark: false,
+                          selected: _selectedDays.isEmpty ||
+                              _selectedDays.contains(entry.key),
+                          onSelected: (selected) {
+                            setState(() {
+                              if (_selectedDays.isEmpty) {
+                                _selectedDays = [1, 2, 3, 4, 5, 6, 7]
+                                  ..remove(entry.key);
+                              } else if (selected) {
+                                _selectedDays.add(entry.key);
+                                if (_selectedDays.length == 7) {
+                                  _selectedDays = [];
+                                }
+                              } else if (_selectedDays.length > 1) {
+                                _selectedDays.remove(entry.key);
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              TextFormField(
+                controller: _instructionsController,
+                decoration: const InputDecoration(
+                  labelText: 'Instructions',
+                  hintText: 'e.g., Take with food, Before bedtime',
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _stockController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Current stock',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _thresholdController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Low stock alert at',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _notesController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Notes (optional)',
+                  hintText: 'Doctor instructions, refill pharmacy, etc.',
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

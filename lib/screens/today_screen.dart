@@ -7,6 +7,7 @@ import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adherence_ring.dart';
 import '../widgets/dose_card.dart';
+import '../widgets/hud_components.dart';
 
 class TodayScreen extends StatelessWidget {
   const TodayScreen({super.key, required this.onAddMedication});
@@ -24,6 +25,7 @@ class TodayScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<MedicationController>();
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final selectedDate = controller.selectedDate;
     final doses = controller.getDosesForDate(selectedDate);
     final summary = controller.getSummaryForDate(selectedDate);
@@ -31,7 +33,6 @@ class TodayScreen extends StatelessWidget {
     final lowStock = controller.lowStockMedications;
     final isToday = DateUtils.isSameDay(selectedDate, DateTime.now());
 
-    // Group doses by time-of-day period.
     final periods = ['Morning', 'Afternoon', 'Evening', 'Night'];
     final grouped = <String, List<ScheduledDose>>{
       for (final p in periods) p: [],
@@ -42,70 +43,102 @@ class TodayScreen extends StatelessWidget {
 
     return CustomScrollView(
       slivers: [
-        SliverAppBar(
-          floating: true,
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _greeting(),
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Text(
-                DateFormat('EEEE, MMM d').format(selectedDate),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'Notification settings',
-              onPressed: () => _showNotificationSheet(context, controller),
-              icon: Icon(
-                controller.isNotificationPermissionGranted
-                    ? Icons.notifications_active_rounded
-                    : Icons.notifications_off_outlined,
-                color: controller.isNotificationPermissionGranted
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            if (streak > 0)
-              Container(
-                margin: const EdgeInsets.only(right: 16),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppTheme.statusSnoozed.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.local_fire_department_rounded,
-                      color: AppTheme.statusSnoozed,
-                      size: 16,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '$streak day${streak == 1 ? '' : 's'}',
-                      style: const TextStyle(
-                        color: AppTheme.statusSnoozed,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          BreathingGlowDot(
+                            color: theme.colorScheme.primary,
+                            size: 6,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'MEDCORE // ${DateFormat('EEE, MMM d').format(selectedDate).toUpperCase()}',
+                            style: AppTheme.hudLabelStyle(
+                              context,
+                              fontSize: 10,
+                              color: theme.colorScheme.primary,
+                              letterSpacing: 1.3,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 3),
+                      Text(
+                        _greeting(),
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-          ],
+                // Light / Dark Mode toggle
+                IconButton(
+                  tooltip:
+                      isDark ? 'Switch to light mode' : 'Switch to dark mode',
+                  onPressed: controller.toggleThemeMode,
+                  style: IconButton.styleFrom(
+                    backgroundColor: theme.colorScheme.primary
+                        .withValues(alpha: isDark ? 0.12 : 0.08),
+                    side: BorderSide(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.25),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    child: Icon(
+                      isDark
+                          ? Icons.light_mode_rounded
+                          : Icons.dark_mode_rounded,
+                      key: ValueKey(isDark),
+                      size: 19,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // Notification bell
+                IconButton(
+                  tooltip: 'Notification settings',
+                  onPressed: () => _showNotificationSheet(context, controller),
+                  style: IconButton.styleFrom(
+                    backgroundColor: theme.colorScheme.primary
+                        .withValues(alpha: isDark ? 0.12 : 0.08),
+                    side: BorderSide(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.25),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: Icon(
+                    controller.isNotificationPermissionGranted
+                        ? Icons.notifications_active_rounded
+                        : Icons.notifications_off_outlined,
+                    size: 19,
+                    color: controller.isNotificationPermissionGranted
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
+        // Responsive 7-day HUD week strip (Monday..Sunday, zero clipping on narrow Android screens).
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
@@ -117,50 +150,54 @@ class TodayScreen extends StatelessWidget {
           ),
         ),
         SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: _DailyProgressCard(
-              taken: summary.takenCount,
-              skipped: summary.skippedCount,
-              total: summary.totalScheduled,
-              progress: summary.rate,
-              isToday: isToday,
+          child: AnimatedHudEntrance(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _DailyProgressCard(
+                taken: summary.takenCount,
+                skipped: summary.skippedCount,
+                total: summary.totalScheduled,
+                progress: summary.rate,
+                isToday: isToday,
+                streak: streak,
+              ),
             ),
           ),
         ),
         if (lowStock.isNotEmpty)
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppTheme.lowStockAmber.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: AppTheme.lowStockAmber.withValues(alpha: 0.3),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.inventory_2_rounded,
-                      color: AppTheme.lowStockAmber,
-                      size: 20,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        lowStock.length == 1
-                            ? '${lowStock.first.name} is running low (${lowStock.first.stockCount} left)'
-                            : '${lowStock.length} medications are running low on stock',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w600,
+            child: AnimatedHudEntrance(
+              delayMs: 80,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: GlassHudCard(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  accentColor: AppTheme.lowStockAmber,
+                  borderRadius: 14,
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        color: AppTheme.lowStockAmber,
+                        size: 19,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          lowStock.length == 1
+                              ? 'LOW STOCK // ${lowStock.first.name.toUpperCase()} (${lowStock.first.stockCount} LEFT)'
+                              : 'LOW STOCK // ${lowStock.length} MEDICATIONS REQUIRE REFILL',
+                          style: AppTheme.hudLabelStyle(
+                            context,
+                            fontSize: 10.2,
+                            color: AppTheme.lowStockAmber,
+                            letterSpacing: 0.9,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -170,14 +207,14 @@ class TodayScreen extends StatelessWidget {
             hasScrollBody: false,
             child: Center(
               child: Padding(
-                padding: const EdgeInsets.all(32),
+                padding: const EdgeInsets.fromLTRB(32, 32, 32, 120),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
                       Icons.medication_liquid_rounded,
                       size: 56,
-                      color: theme.colorScheme.primary.withValues(alpha: 0.4),
+                      color: theme.colorScheme.primary.withValues(alpha: 0.45),
                     ),
                     const SizedBox(height: 16),
                     Text(
@@ -189,8 +226,8 @@ class TodayScreen extends StatelessWidget {
                     const SizedBox(height: 6),
                     Text(
                       isToday
-                          ? 'Add a medication to start tracking your daily schedule.'
-                          : 'There are no active medications scheduled for this day.',
+                          ? 'Add a medication to initialize your daily protocol.'
+                          : 'No active doses are assigned to this cycle.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
@@ -201,7 +238,7 @@ class TodayScreen extends StatelessWidget {
                       FilledButton.icon(
                         onPressed: onAddMedication,
                         icon: const Icon(Icons.add_rounded),
-                        label: const Text('Add Medication'),
+                        label: const Text('ADD MEDICATION'),
                       ),
                     ],
                   ],
@@ -214,31 +251,12 @@ class TodayScreen extends StatelessWidget {
             if (grouped[period]!.isNotEmpty) ...[
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _periodIcon(period),
-                        size: 16,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        period,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: theme.colorScheme.onSurface,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${grouped[period]!.where((d) => d.status == DoseStatus.taken).length}/${grouped[period]!.length}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
+                  child: HudSectionHeader(
+                    title: '$period Protocol',
+                    icon: _periodIcon(period),
+                    counter:
+                        '${grouped[period]!.where((d) => d.status == DoseStatus.taken).length.toString().padLeft(2, '0')}/${grouped[period]!.length.toString().padLeft(2, '0')}',
                   ),
                 ),
               ),
@@ -249,32 +267,36 @@ class TodayScreen extends StatelessWidget {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final dose = grouped[period]![index];
-                    return DoseCard(
-                      dose: dose,
-                      onTake: () {
-                        controller.logDoseStatus(dose, DoseStatus.taken);
-                        _showSnack(
-                          context,
-                          'Marked ${dose.medication.name} as taken',
-                        );
-                      },
-                      onSkip: () {
-                        controller.logDoseStatus(dose, DoseStatus.skipped);
-                        _showSnack(
-                          context,
-                          'Skipped ${dose.medication.name}',
-                        );
-                      },
-                      onSnooze: () => _showSnoozeSheet(context, controller, dose),
-                      onUndo: () {
-                        controller.logDoseStatus(dose, DoseStatus.pending);
-                      },
+                    return AnimatedHudEntrance(
+                      delayMs: index * 60,
+                      child: DoseCard(
+                        dose: dose,
+                        onTake: () {
+                          controller.logDoseStatus(dose, DoseStatus.taken);
+                          _showSnack(
+                            context,
+                            'Logged ${dose.medication.name} as taken',
+                          );
+                        },
+                        onSkip: () {
+                          controller.logDoseStatus(dose, DoseStatus.skipped);
+                          _showSnack(
+                            context,
+                            'Skipped ${dose.medication.name}',
+                          );
+                        },
+                        onSnooze: () =>
+                            _showSnoozeSheet(context, controller, dose),
+                        onUndo: () {
+                          controller.logDoseStatus(dose, DoseStatus.pending);
+                        },
+                      ),
                     );
                   },
                 ),
               ),
             ],
-          const SliverToBoxAdapter(child: SizedBox(height: 100)),
+          const SliverToBoxAdapter(child: SizedBox(height: 120)),
         ],
       ],
     );
@@ -295,7 +317,6 @@ class TodayScreen extends StatelessWidget {
       ..showSnackBar(
         SnackBar(
           content: Text(message),
-          behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
         ),
       );
@@ -381,7 +402,7 @@ class TodayScreen extends StatelessWidget {
                               Icons.notifications_rounded,
                               size: 18,
                             ),
-                            label: const Text('Allow Notifications'),
+                            label: const Text('ALLOW NOTIFICATIONS'),
                           ),
                         )
                       else
@@ -400,7 +421,7 @@ class TodayScreen extends StatelessWidget {
                               );
                             },
                             icon: const Icon(Icons.send_rounded, size: 18),
-                            label: const Text('Send Test Notification'),
+                            label: const Text('SEND TEST ALERT'),
                           ),
                         ),
                     ],
@@ -425,20 +446,22 @@ class TodayScreen extends StatelessWidget {
       builder: (ctx) {
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Snooze ${dose.medication.name}',
-                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  'SNOOZE // ${dose.medication.name.toUpperCase()}',
+                  style: AppTheme.hudLabelStyle(
+                    ctx,
+                    fontSize: 12,
+                    color: Theme.of(ctx).colorScheme.primary,
+                  ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
-                  'Choose how long to delay this reminder.',
+                  'Choose delay interval for this reminder.',
                   style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                         color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                       ),
@@ -450,9 +473,10 @@ class TodayScreen extends StatelessWidget {
                   children: [
                     for (final mins in [10, 15, 30, 60])
                       ActionChip(
-                        avatar: const Icon(Icons.snooze_rounded, size: 18),
+                        avatar: const Icon(Icons.snooze_rounded, size: 17),
                         label: Text(
-                          mins == 60 ? '1 hour' : '$mins min',
+                          mins == 60 ? '1 HOUR' : '$mins MIN',
+                          style: AppTheme.monoStyle(ctx, fontSize: 11.5),
                         ),
                         onPressed: () {
                           controller.logDoseStatus(
@@ -478,6 +502,8 @@ class TodayScreen extends StatelessWidget {
   }
 }
 
+/// Fixed Monday–Sunday week strip designed to fit cleanly on all Android widths
+/// so Sunday (and every other day) is always fully visible and never clipped.
 class _WeekStrip extends StatelessWidget {
   const _WeekStrip({
     required this.selectedDate,
@@ -492,27 +518,29 @@ class _WeekStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final today = DateUtils.dateOnly(DateTime.now());
-    final days = List.generate(7, (i) => today.subtract(Duration(days: 5 - i)));
-    final theme = Theme.of(context);
+    // Always display a complete Monday → Sunday week containing today.
+    final monday = today.subtract(Duration(days: today.weekday - 1));
+    final days = List.generate(7, (i) => monday.add(Duration(days: i)));
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        for (final date in days)
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
+    return GlassHudCard(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+      borderRadius: 16,
+      child: Row(
+        children: [
+          for (var i = 0; i < days.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Expanded(
               child: _DayPill(
-                date: date,
-                isSelected: DateUtils.isSameDay(date, selectedDate),
-                isToday: DateUtils.isSameDay(date, today),
-                summary: controller.getSummaryForDate(date),
-                onTap: () => onSelectDate(date),
-                theme: theme,
+                date: days[i],
+                isSelected: DateUtils.isSameDay(days[i], selectedDate),
+                isToday: DateUtils.isSameDay(days[i], today),
+                summary: controller.getSummaryForDate(days[i]),
+                onTap: () => onSelectDate(days[i]),
               ),
             ),
-          ),
-      ],
+          ],
+        ],
+      ),
     );
   }
 }
@@ -524,7 +552,6 @@ class _DayPill extends StatelessWidget {
     required this.isToday,
     required this.summary,
     required this.onTap,
-    required this.theme,
   });
 
   final DateTime date;
@@ -532,68 +559,105 @@ class _DayPill extends StatelessWidget {
   final bool isToday;
   final DayAdherenceSummary summary;
   final VoidCallback onTap;
-  final ThemeData theme;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = theme.colorScheme.primary;
+    final isSunday = date.weekday == DateTime.sunday;
+    final shortDay = DateFormat('E').format(date).toUpperCase().substring(0, 3);
+
     final Color dotColor;
     if (!summary.hasDoses) {
       dotColor = Colors.transparent;
     } else if (summary.isPerfect) {
-      dotColor = isSelected ? Colors.white : AppTheme.statusTaken;
+      dotColor = isSelected
+          ? (isDark ? const Color(0xFF041318) : Colors.white)
+          : (isDark ? AppTheme.statusTaken : AppTheme.statusTakenLight);
     } else if (summary.takenCount > 0) {
-      dotColor = isSelected ? Colors.white70 : AppTheme.statusSnoozed;
+      dotColor = isSelected
+          ? (isDark ? const Color(0xFF041318) : Colors.white)
+          : AppTheme.statusSnoozed;
     } else {
       dotColor = isSelected
-          ? Colors.white54
-          : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.35);
+          ? (isDark ? const Color(0xFF041318).withValues(alpha: 0.6) : Colors.white70)
+          : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.45);
     }
 
-    return Material(
-      color: isSelected
-          ? theme.colorScheme.primary
-          : theme.cardTheme.color,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: isToday && !isSelected
-                ? Border.all(color: theme.colorScheme.primary, width: 1.4)
-                : Border.all(
-                    color: isSelected
-                        ? Colors.transparent
-                        : theme.colorScheme.onSurface.withValues(alpha: 0.06),
-                  ),
+    final fgColor = isSelected
+        ? (isDark ? const Color(0xFF041318) : Colors.white)
+        : isSunday
+            ? (isDark ? AppTheme.cyberPurple : AppTheme.lightPurple)
+            : theme.colorScheme.onSurface;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? accent
+              : isToday
+                  ? accent.withValues(alpha: isDark ? 0.12 : 0.1)
+                  : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isSelected
+                ? accent
+                : isToday
+                    ? accent.withValues(alpha: 0.55)
+                    : Colors.transparent,
+            width: isToday && !isSelected ? 1.2 : 1,
           ),
+          boxShadow: isSelected && isDark
+              ? [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.35),
+                    blurRadius: 10,
+                  ),
+                ]
+              : null,
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                DateFormat('E').format(date).substring(0, 1),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+                shortDay,
+                maxLines: 1,
+                style: AppTheme.hudLabelStyle(
+                  context,
+                  fontSize: 9.2,
+                  fontWeight: FontWeight.w700,
                   color: isSelected
-                      ? Colors.white.withValues(alpha: 0.85)
-                      : theme.colorScheme.onSurfaceVariant,
+                      ? fgColor.withValues(alpha: 0.85)
+                      : isSunday
+                          ? fgColor
+                          : theme.colorScheme.onSurfaceVariant,
+                  letterSpacing: 0.4,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 '${date.day}',
-                style: TextStyle(
-                  fontSize: 15,
+                maxLines: 1,
+                style: AppTheme.monoStyle(
+                  context,
+                  fontSize: 14,
                   fontWeight: FontWeight.w800,
-                  color: isSelected ? Colors.white : theme.colorScheme.onSurface,
+                  color: fgColor,
+                  letterSpacing: 0,
                 ),
               ),
               const SizedBox(height: 5),
               Container(
-                width: 6,
-                height: 6,
+                width: 5.5,
+                height: 5.5,
                 decoration: BoxDecoration(
                   color: dotColor,
                   shape: BoxShape.circle,
@@ -614,6 +678,7 @@ class _DailyProgressCard extends StatelessWidget {
     required this.total,
     required this.progress,
     required this.isToday,
+    required this.streak,
   });
 
   final int taken;
@@ -621,59 +686,167 @@ class _DailyProgressCard extends StatelessWidget {
   final int total;
   final double progress;
   final bool isToday;
+  final int streak;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final pending = (total - taken - skipped).clamp(0, total);
+    final isComplete = total > 0 && taken == total;
+    final accent = isComplete
+        ? (isDark ? AppTheme.statusTaken : AppTheme.statusTakenLight)
+        : theme.colorScheme.primary;
     final headline = total == 0
-        ? 'Rest day'
-        : taken == total
-            ? 'All done!'
+        ? 'Rest Cycle'
+        : isComplete
+            ? 'Protocol Complete'
             : isToday
                 ? '$pending dose${pending == 1 ? '' : 's'} remaining'
-                : '$taken of $total taken';
+                : '$taken of $total logged';
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          children: [
-            AdherenceRing(
-              progress: progress,
-              size: 78,
-              strokeWidth: 8,
-              progressColor: total > 0 && taken == total
-                  ? AppTheme.statusTaken
-                  : theme.colorScheme.primary,
-            ),
-            const SizedBox(width: 18),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    headline,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
+    return GlassHudCard(
+      padding: const EdgeInsets.all(16),
+      accentColor: accent,
+      showCornerTicks: true,
+      child: Row(
+        children: [
+          AdherenceRing(
+            progress: progress,
+            size: 86,
+            strokeWidth: 7.5,
+            progressColor: accent,
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'DAILY TELEMETRY',
+                      style: AppTheme.hudLabelStyle(
+                        context,
+                        fontSize: 9.5,
+                        color: accent,
+                        letterSpacing: 1.3,
+                      ),
                     ),
+                    const Spacer(),
+                    if (streak > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              AppTheme.statusSnoozed.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color:
+                                AppTheme.statusSnoozed.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.local_fire_department_rounded,
+                              size: 13,
+                              color: AppTheme.statusSnoozed,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              '${streak}D',
+                              style: AppTheme.monoStyle(
+                                context,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.statusSnoozed,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  headline,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    total == 0
-                        ? 'No active doses scheduled.'
-                        : '$taken taken • $pending pending • $skipped skipped',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    _TelemetryMetric(
+                      label: 'TAKEN',
+                      value: taken.toString().padLeft(2, '0'),
+                      color: isDark
+                          ? AppTheme.statusTaken
+                          : AppTheme.statusTakenLight,
                     ),
-                  ),
-                ],
-              ),
+                    _TelemetryMetric(
+                      label: 'PENDING',
+                      value: pending.toString().padLeft(2, '0'),
+                      color: theme.colorScheme.primary,
+                    ),
+                    _TelemetryMetric(
+                      label: 'SKIPPED',
+                      value: skipped.toString().padLeft(2, '0'),
+                      color: AppTheme.statusSkipped,
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+class _TelemetryMetric extends StatelessWidget {
+  const _TelemetryMetric({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          value,
+          style: AppTheme.monoStyle(
+            context,
+            fontSize: 15,
+            fontWeight: FontWeight.w800,
+            color: color,
+          ),
+        ),
+        Text(
+          label,
+          style: AppTheme.hudLabelStyle(
+            context,
+            fontSize: 8.5,
+            letterSpacing: 1.0,
+          ),
+        ),
+      ],
     );
   }
 }

@@ -92,5 +92,20 @@ void main() {
       expect(controller.currentStreak, greaterThanOrEqualTo(1));
       expect(controller.bestStreak, greaterThanOrEqualTo(controller.currentStreak));
     });
+
+    test('toggles and persists light/dark theme mode', () async {
+      final storage = StorageService();
+      final controller = MedicationController(storageService: storage);
+      await controller.initialize();
+
+      expect(controller.isDarkMode, isTrue);
+
+      await controller.toggleThemeMode();
+      expect(controller.isDarkMode, isFalse);
+
+      final reloaded = MedicationController(storageService: storage);
+      await reloaded.initialize();
+      expect(reloaded.isDarkMode, isFalse);
+    });
   });
 }

@@ -4,6 +4,7 @@ import 'package:medication_reminder_app/models/medication.dart';
 import 'package:medication_reminder_app/providers/medication_controller.dart';
 import 'package:medication_reminder_app/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'fixtures/dev_fixtures.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -12,21 +13,31 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  Future<StorageService> seededStorage() async {
+    final storage = StorageService();
+    final fixture = DevFixtures.buildSampleDataset();
+    await storage.saveMedications(fixture.medications);
+    await storage.saveDoseLogs(fixture.doseLogs);
+    await storage.markInitialized();
+    return storage;
+  }
+
   group('MedicationController', () {
-    test('seeds sample medications on first launch', () async {
+    test('starts completely empty on first production launch (no sample data)',
+        () async {
       final controller = MedicationController(storageService: StorageService());
       await controller.initialize();
 
       expect(controller.isLoading, isFalse);
-      expect(controller.medications.length, 3);
-      expect(controller.lowStockMedications.length, 1);
-      expect(controller.totalTakenCount, greaterThan(0));
+      expect(controller.medications, isEmpty);
+      expect(controller.lowStockMedications, isEmpty);
+      expect(controller.totalTakenCount, 0);
+      expect(controller.getAdherenceRate(days: 30), 0.0);
     });
 
     test('adds, updates, refills, and deletes a medication', () async {
       final controller = MedicationController(storageService: StorageService());
       await controller.initialize();
-      final initialCount = controller.medications.length;
 
       final med = Medication(
         id: '',
@@ -35,7 +46,7 @@ void main() {
         unit: 'mg',
         form: MedicationForm.tablet,
         instructions: 'With dinner',
-        colorValue: 0xFF0D7C66,
+        colorValue: 0xFF00E5FF,
         stockCount: 10,
         lowStockThreshold: 5,
         scheduleTimes: const [DoseTime(hour: 19, minute: 0)],
@@ -46,9 +57,9 @@ void main() {
       );
 
       await controller.addMedication(med);
-      expect(controller.medications.length, initialCount + 1);
+      expect(controller.medications.length, 1);
 
-      final added = controller.medications.last;
+      final added = controller.medications.first;
       expect(added.name, 'Metformin');
 
       await controller.refillStock(added.id, 20);
@@ -57,11 +68,12 @@ void main() {
       expect(refilled.stockCount, 30);
 
       await controller.deleteMedication(added.id);
-      expect(controller.medications.length, initialCount);
+      expect(controller.medications, isEmpty);
     });
 
     test('logging Taken decrements stock and Undo restores stock', () async {
-      final controller = MedicationController(storageService: StorageService());
+      final storage = await seededStorage();
+      final controller = MedicationController(storageService: storage);
       await controller.initialize();
 
       final today = DateTime.now();
@@ -82,15 +94,67 @@ void main() {
       expect(afterUndo.medication.stockCount, stockBefore);
     });
 
-    test('calculates adherence rate and streaks cleanly', () async {
-      final controller = MedicationController(storageService: StorageService());
+    test('calculates adherence rate and streaks cleanly from fixture records',
+        () async {
+      final storage = await seededStorage();
+      final controller = MedicationController(storageService: storage);
       await controller.initialize();
 
       final rate = controller.getAdherenceRate(days: 30);
       expect(rate, greaterThan(0.8));
       expect(rate, lessThanOrEqualTo(1.0));
       expect(controller.currentStreak, greaterThanOrEqualTo(1));
-      expect(controller.bestStreak, greaterThanOrEqualTo(controller.currentStreak));
+      expect(
+        controller.bestStreak,
+        greaterThanOrEqualTo(controller.currentStreak),
+      );
+    });
+
+    test('exports, inspects, and safely merges JSON backup snapshots',
+        () async {
+      final storage = await seededStorage();
+      final controller = MedicationController(storageService: storage);
+      await controller.initialize();
+
+      final inspectionBefore = await controller.inspectStorage();
+      expect(inspectionBefore.medicationCount, 3);
+      expect(inspectionBefore.doseLogCount, greaterThan(0));
+
+      final backupJson = await controller.exportBackup();
+      expect(backupJson, contains('"schemaVersion": 1'));
+
+      // Restore into a fresh controller that already has one legitimate user med.
+      final freshStorage = StorageService();
+      final freshController =
+          MedicationController(storageService: freshStorage);
+      await freshController.initialize();
+      await freshController.addMedication(
+        Medication(
+          id: '',
+          name: 'User Custom Med',
+          dosage: '250',
+          unit: 'mg',
+          form: MedicationForm.tablet,
+          instructions: '',
+          colorValue: 0xFF9D6BFF,
+          stockCount: 15,
+          lowStockThreshold: 3,
+          scheduleTimes: const [DoseTime(hour: 9, minute: 0)],
+          daysOfWeek: const [],
+          isActive: true,
+          notes: '',
+          createdAt: DateTime.now(),
+        ),
+      );
+
+      await freshController.importBackup(backupJson, merge: true);
+      final inspectionAfter = await freshController.inspectStorage();
+      expect(inspectionAfter.hasSafetyBackup, isTrue);
+      expect(freshController.medications.length, 4);
+      expect(
+        freshController.medications.any((m) => m.name == 'User Custom Med'),
+        isTrue,
+      );
     });
 
     test('toggles and persists light/dark theme mode', () async {

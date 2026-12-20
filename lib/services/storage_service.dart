@@ -3,21 +3,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/dose_log.dart';
 import '../models/medication.dart';
 
+/// Read-only inspection summary of currently persisted records.
+class StorageInspection {
+  const StorageInspection({
+    required this.schemaVersion,
+    required this.medicationCount,
+    required this.doseLogCount,
+    required this.hasSafetyBackup,
+    this.lastBackupAt,
+  });
+
+  final int schemaVersion;
+  final int medicationCount;
+  final int doseLogCount;
+  final bool hasSafetyBackup;
+  final DateTime? lastBackupAt;
+}
+
 class StorageService {
+  static const int currentSchemaVersion = 1;
+
   static const String _medicationsKey = 'medications_v1';
   static const String _doseLogsKey = 'dose_logs_v1';
   static const String _initializedKey = 'has_initialized_v1';
   static const String _themeModeKey = 'theme_mode_v1';
-
-  Future<String?> loadThemeMode() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_themeModeKey);
-  }
-
-  Future<void> saveThemeMode(String mode) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_themeModeKey, mode);
-  }
+  static const String _schemaVersionKey = 'schema_version_v1';
+  static const String _safetyBackupKey = 'safety_backup_v1';
+  static const String _safetyBackupTimeKey = 'safety_backup_at_v1';
 
   Future<bool> hasInitialized() async {
     final prefs = await SharedPreferences.getInstance();
@@ -27,6 +39,17 @@ class StorageService {
   Future<void> markInitialized() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_initializedKey, true);
+    await prefs.setInt(_schemaVersionKey, currentSchemaVersion);
+  }
+
+  Future<String?> loadThemeMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_themeModeKey);
+  }
+
+  Future<void> saveThemeMode(String mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_themeModeKey, mode);
   }
 
   Future<List<Medication>> loadMedications() async {
@@ -62,5 +85,99 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(logs.values.map((l) => l.toJson()).toList());
     await prefs.setString(_doseLogsKey, encoded);
+  }
+
+  /// Non-destructively inspects current persisted records without modifying them.
+  Future<StorageInspection> inspectRecords() async {
+    final prefs = await SharedPreferences.getInstance();
+    final meds = await loadMedications();
+    final logs = await loadDoseLogs();
+    final backupAtRaw = prefs.getString(_safetyBackupTimeKey);
+    return StorageInspection(
+      schemaVersion: prefs.getInt(_schemaVersionKey) ?? currentSchemaVersion,
+      medicationCount: meds.length,
+      doseLogCount: logs.length,
+      hasSafetyBackup: prefs.containsKey(_safetyBackupKey),
+      lastBackupAt: backupAtRaw != null ? DateTime.tryParse(backupAtRaw) : null,
+    );
+  }
+
+  /// Exports a versioned JSON backup snapshot of all user data.
+  Future<String> exportBackupJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    final meds = await loadMedications();
+    final logs = await loadDoseLogs();
+    final payload = {
+      'schemaVersion': currentSchemaVersion,
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'themeMode': prefs.getString(_themeModeKey) ?? 'dark',
+      'medications': meds.map((m) => m.toJson()).toList(),
+      'doseLogs': logs.values.map((l) => l.toJson()).toList(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  /// Stores a local safety snapshot before any restore/cleanup operation.
+  Future<void> createSafetyBackup() async {
+    final prefs = await SharedPreferences.getInstance();
+    final snapshot = await exportBackupJson();
+    await prefs.setString(_safetyBackupKey, snapshot);
+    await prefs.setString(
+      _safetyBackupTimeKey,
+      DateTime.now().toUtc().toIso8601String(),
+    );
+  }
+
+  /// Validates and imports a backup snapshot after creating a safety backup.
+  /// Defaults to `merge: true` so existing user records are never wiped silently.
+  Future<void> importBackupJson(
+    String rawJson, {
+    bool merge = true,
+  }) async {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Backup file must be a JSON object.');
+    }
+    final medsRaw = decoded['medications'];
+    final logsRaw = decoded['doseLogs'];
+    if (medsRaw is! List || logsRaw is! List) {
+      throw const FormatException(
+        'Backup file is missing required "medications" or "doseLogs" lists.',
+      );
+    }
+
+    // Always capture a safety backup before mutating persisted records.
+    await createSafetyBackup();
+
+    final incomingMeds = medsRaw
+        .map((e) => Medication.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    final incomingLogs = logsRaw
+        .map((e) => DoseLog.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+
+    if (merge) {
+      final existingMeds = await loadMedications();
+      final medMap = {for (final m in existingMeds) m.id: m};
+      for (final m in incomingMeds) {
+        medMap[m.id] = m;
+      }
+      await saveMedications(medMap.values.toList());
+
+      final existingLogs = await loadDoseLogs();
+      for (final log in incomingLogs) {
+        existingLogs[log.id] = log;
+      }
+      await saveDoseLogs(existingLogs);
+    } else {
+      await saveMedications(incomingMeds);
+      await saveDoseLogs({for (final l in incomingLogs) l.id: l});
+    }
+
+    final themeMode = decoded['themeMode'];
+    if (themeMode is String && (themeMode == 'light' || themeMode == 'dark')) {
+      await saveThemeMode(themeMode);
+    }
+    await markInitialized();
   }
 }

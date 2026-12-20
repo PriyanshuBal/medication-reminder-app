@@ -103,9 +103,8 @@ class MedicationController extends ChangeNotifier {
     _doseLogs = await _storage.loadDoseLogs();
 
     if (!initialized) {
-      _seedSampleData();
-      await _storage.saveMedications(_medications);
-      await _storage.saveDoseLogs(_doseLogs);
+      // Production launches start clean with zero auto-seeded sample data.
+      // Existing records are never overwritten or deleted.
       await _storage.markInitialized();
     }
 
@@ -119,92 +118,29 @@ class MedicationController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _seedSampleData() {
-    final now = DateTime.now();
-    final startDate = _stripTime(now).subtract(const Duration(days: 6));
+  /// Non-destructively inspects current stored records.
+  Future<StorageInspection> inspectStorage() => _storage.inspectRecords();
 
-    final vitaminD = Medication(
-      id: _uuid.v4(),
-      name: 'Vitamin D3',
-      dosage: '1000',
-      unit: 'IU',
-      form: MedicationForm.capsule,
-      instructions: 'Take with breakfast',
-      colorValue: 0xFFD97706,
-      stockCount: 24,
-      lowStockThreshold: 7,
-      scheduleTimes: const [DoseTime(hour: 8, minute: 0)],
-      daysOfWeek: const [],
-      isActive: true,
-      notes: 'Daily bone & immune support',
-      createdAt: startDate,
-    );
+  /// Exports a versioned JSON backup of all user medications, logs, and preferences.
+  Future<String> exportBackup() => _storage.exportBackupJson();
 
-    final lisinopril = Medication(
-      id: _uuid.v4(),
-      name: 'Lisinopril',
-      dosage: '10',
-      unit: 'mg',
-      form: MedicationForm.tablet,
-      instructions: 'Take with a full glass of water',
-      colorValue: 0xFF0D7C66,
-      stockCount: 18,
-      lowStockThreshold: 7,
-      scheduleTimes: const [
-        DoseTime(hour: 8, minute: 30),
-        DoseTime(hour: 20, minute: 30),
-      ],
-      daysOfWeek: const [],
-      isActive: true,
-      notes: 'Blood pressure maintenance',
-      createdAt: startDate,
-    );
-
-    final omega3 = Medication(
-      id: _uuid.v4(),
-      name: 'Omega-3 Fish Oil',
-      dosage: '500',
-      unit: 'mg',
-      form: MedicationForm.capsule,
-      instructions: 'Take after lunch',
-      colorValue: 0xFF2B6CB0,
-      stockCount: 5,
-      lowStockThreshold: 7,
-      scheduleTimes: const [DoseTime(hour: 13, minute: 30)],
-      daysOfWeek: const [],
-      isActive: true,
-      notes: 'Low stock example — time to refill soon',
-      createdAt: startDate,
-    );
-
-    _medications = [vitaminD, lisinopril, omega3];
-
-    // Seed realistic adherence logs for the past 6 days so History & streaks feel alive immediately.
-    for (var dayOffset = 6; dayOffset >= 1; dayOffset--) {
-      final date = _stripTime(now).subtract(Duration(days: dayOffset));
-      for (final med in _medications) {
-        for (final time in med.scheduleTimes) {
-          final scheduled = DateTime(
-            date.year,
-            date.month,
-            date.day,
-            time.hour,
-            time.minute,
-          );
-          final id = DoseLog.buildId(med.id, scheduled);
-          final skippedExample = dayOffset == 5 &&
-              med.id == omega3.id &&
-              time.hour == 13;
-          _doseLogs[id] = DoseLog(
-            id: id,
-            medicationId: med.id,
-            scheduledDateTime: scheduled,
-            status: skippedExample ? DoseStatus.skipped : DoseStatus.taken,
-            actionDateTime: scheduled.add(const Duration(minutes: 6)),
-          );
-        }
+  /// Safely restores or merges a JSON backup (creates a local safety backup first).
+  Future<void> importBackup(String rawJson, {bool merge = true}) async {
+    await _storage.importBackupJson(rawJson, merge: merge);
+    _medications = await _storage.loadMedications();
+    _doseLogs = await _storage.loadDoseLogs();
+    final savedTheme = await _storage.loadThemeMode();
+    if (savedTheme == 'light') {
+      _themeMode = ThemeMode.light;
+    } else if (savedTheme == 'dark') {
+      _themeMode = ThemeMode.dark;
+    }
+    for (final med in _medications) {
+      if (med.isActive) {
+        await _notifications.rescheduleForMedication(med);
       }
     }
+    notifyListeners();
   }
 
   void selectDate(DateTime date) {

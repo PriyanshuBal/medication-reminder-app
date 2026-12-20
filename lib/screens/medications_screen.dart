@@ -171,6 +171,14 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    if (controller.medications.isEmpty) ...[
+                      const SizedBox(height: 20),
+                      FilledButton.icon(
+                        onPressed: widget.onAddMedication,
+                        icon: const Icon(Icons.add_rounded),
+                        label: const Text('ADD MEDICATION'),
+                      ),
+                    ],
                   ],
                 ),
               ),

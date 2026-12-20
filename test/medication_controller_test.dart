@@ -123,7 +123,8 @@ void main() {
       final backupJson = await controller.exportBackup();
       expect(backupJson, contains('"schemaVersion": 1'));
 
-      // Restore into a fresh controller that already has one legitimate user med.
+      // Reset prefs to simulate restoring onto a device that already has 1 user med.
+      SharedPreferences.setMockInitialValues({});
       final freshStorage = StorageService();
       final freshController =
           MedicationController(storageService: freshStorage);
@@ -155,6 +156,12 @@ void main() {
         freshController.medications.any((m) => m.name == 'User Custom Med'),
         isTrue,
       );
+
+      // Rollback to the safety snapshot captured prior to import.
+      final rolledBack = await freshController.restoreFromSafetyBackup();
+      expect(rolledBack, isTrue);
+      expect(freshController.medications.length, 1);
+      expect(freshController.medications.first.name, 'User Custom Med');
     });
 
     test('toggles and persists light/dark theme mode', () async {

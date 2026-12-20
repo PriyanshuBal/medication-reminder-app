@@ -1,0 +1,331 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following per-user data structures:
+//
+// Document: users/{uid}
+// Document ID: Firebase Auth UID of the owning user
+// Fields:
+//   - displayName: string (optional, 0..120 chars) - User display name
+//   - email: string (optional, valid email format, <= 254 chars) - User email (PII)
+//   - themeMode: string (optional, 'dark' | 'light') - UI theme preference
+//   - schemaVersion: int (required, 1..10) - Client schema version
+//   - createdAt: timestamp | ISO-8601 string (required, immutable on update)
+//   - updatedAt: timestamp | ISO-8601 string (required)
+//
+// Subcollection: users/{uid}/medications/{medicationId}
+// Document ID: Medication ID (must match `id` field)
+// Fields:
+//   - id: string (required, == medicationId, 1..128 chars, immutable on update)
+//   - name: string (required, 1..160 chars)
+//   - dosage: string (required, 0..64 chars)
+//   - unit: string (required, 0..32 chars)
+//   - form: string (required, 'tablet' | 'capsule' | 'liquid' | 'injection' | 'drops' | 'inhaler')
+//   - instructions: string (required, 0..500 chars)
+//   - colorValue: int (required)
+//   - stockCount: int (required, 0..100000)
+//   - lowStockThreshold: int (required, 0..10000)
+//   - scheduleTimes: list (required, size <= 24) - Scheduled {hour, minute} entries
+//   - daysOfWeek: list (required, size <= 7) - ISO weekday integers (1=Mon..7=Sun)
+//   - isActive: bool (required)
+//   - notes: string (required, 0..1000 chars)
+//   - createdAt: timestamp | ISO-8601 string (required, immutable on update)
+//   - updatedAt: timestamp | ISO-8601 string (optional)
+//   - isDeleted: bool (optional)
+//
+// Subcollection: users/{uid}/dose_logs/{doseLogId}
+// Document ID: Dose log ID (must match `id` field)
+// Fields:
+//   - id: string (required, == doseLogId, 1..200 chars, immutable on update)
+//   - medicationId: string (required, 1..128 chars)
+//   - scheduledDateTime: timestamp | ISO-8601 string (required)
+//   - status: string (required, 'pending' | 'taken' | 'skipped' | 'snoozed')
+//   - actionDateTime: null | timestamp | ISO-8601 string (optional)
+//   - snoozedUntil: null | timestamp | ISO-8601 string (optional)
+//   - updatedAt: timestamp | ISO-8601 string (optional)
+//
+// Subcollection: users/{uid}/backups/{backupId}
+// Document ID: Backup snapshot identifier
+// Fields:
+//   - schemaVersion: int (required, 1..100)
+//   - exportedAt: timestamp | ISO-8601 string (required)
+//   - medicationCount: int (required, 0..5000)
+//   - doseLogCount: int (required, 0..200000)
+//   - createdAt: timestamp | ISO-8601 string (optional, immutable on update)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Accepts logical Firestore timestamps or ISO-8601 date strings (e.g., Dart's DateTime.toIso8601String()).
+    // Note: String regex validates format only, not calendar validity.
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() <= 64 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    function isValidDateOrTimestamp(value) {
+      return value is timestamp || isValidDateString(value);
+    }
+
+    function isValidNullableDateOrTimestamp(value) {
+      return value == null || isValidDateOrTimestamp(value);
+    }
+
+    function isValidList(value, maxSize) {
+      return value is list && value.size() <= maxSize;
+    }
+
+    function isValidIntInRange(value, minVal, maxVal) {
+      return value is int && value >= minVal && value <= maxVal;
+    }
+
+    // ===============================================================
+    // Domain Validators (used in both create and update)
+    // ===============================================================
+
+    function isValidUser(data) {
+      let allowedKeys = [
+        'displayName',
+        'email',
+        'themeMode',
+        'schemaVersion',
+        'createdAt',
+        'updatedAt'
+      ];
+      let requiredKeys = ['schemaVersion', 'createdAt', 'updatedAt'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        (!('displayName' in data) || isValidString(data.displayName, 0, 120)) &&
+        (!('email' in data) || isValidEmail(data.email)) &&
+        (!('themeMode' in data) || data.themeMode in ['dark', 'light']) &&
+        isValidIntInRange(data.schemaVersion, 1, 10) &&
+        isValidDateOrTimestamp(data.createdAt) &&
+        isValidDateOrTimestamp(data.updatedAt);
+    }
+
+    function isValidMedication(data, medicationId) {
+      let allowedKeys = [
+        'id',
+        'name',
+        'dosage',
+        'unit',
+        'form',
+        'instructions',
+        'colorValue',
+        'stockCount',
+        'lowStockThreshold',
+        'scheduleTimes',
+        'daysOfWeek',
+        'isActive',
+        'notes',
+        'createdAt',
+        'updatedAt',
+        'isDeleted'
+      ];
+      let requiredKeys = [
+        'id',
+        'name',
+        'dosage',
+        'unit',
+        'form',
+        'instructions',
+        'colorValue',
+        'stockCount',
+        'lowStockThreshold',
+        'scheduleTimes',
+        'daysOfWeek',
+        'isActive',
+        'notes',
+        'createdAt'
+      ];
+      let allowedForms = [
+        'tablet',
+        'capsule',
+        'liquid',
+        'injection',
+        'drops',
+        'inhaler'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == medicationId &&
+        isValidString(data.name, 1, 160) &&
+        isValidString(data.dosage, 0, 64) &&
+        isValidString(data.unit, 0, 32) &&
+        data.form is string && data.form in allowedForms &&
+        isValidString(data.instructions, 0, 500) &&
+        data.colorValue is int &&
+        isValidIntInRange(data.stockCount, 0, 100000) &&
+        isValidIntInRange(data.lowStockThreshold, 0, 10000) &&
+        isValidList(data.scheduleTimes, 24) &&
+        isValidList(data.daysOfWeek, 7) &&
+        data.isActive is bool &&
+        isValidString(data.notes, 0, 1000) &&
+        isValidDateOrTimestamp(data.createdAt) &&
+        (!('updatedAt' in data) || isValidDateOrTimestamp(data.updatedAt)) &&
+        (!('isDeleted' in data) || data.isDeleted is bool);
+    }
+
+    function isValidDoseLog(data, doseLogId) {
+      let allowedKeys = [
+        'id',
+        'medicationId',
+        'scheduledDateTime',
+        'status',
+        'actionDateTime',
+        'snoozedUntil',
+        'updatedAt'
+      ];
+      let requiredKeys = [
+        'id',
+        'medicationId',
+        'scheduledDateTime',
+        'status'
+      ];
+      let allowedStatuses = ['pending', 'taken', 'skipped', 'snoozed'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.id, 1, 200) &&
+        data.id == doseLogId &&
+        isValidString(data.medicationId, 1, 128) &&
+        isValidDateOrTimestamp(data.scheduledDateTime) &&
+        data.status is string && data.status in allowedStatuses &&
+        (!('actionDateTime' in data) || isValidNullableDateOrTimestamp(data.actionDateTime)) &&
+        (!('snoozedUntil' in data) || isValidNullableDateOrTimestamp(data.snoozedUntil)) &&
+        (!('updatedAt' in data) || isValidDateOrTimestamp(data.updatedAt));
+    }
+
+    function isValidBackup(data) {
+      let allowedKeys = [
+        'schemaVersion',
+        'exportedAt',
+        'medicationCount',
+        'doseLogCount',
+        'createdAt'
+      ];
+      let requiredKeys = [
+        'schemaVersion',
+        'exportedAt',
+        'medicationCount',
+        'doseLogCount'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidIntInRange(data.schemaVersion, 1, 100) &&
+        isValidDateOrTimestamp(data.exportedAt) &&
+        isValidIntInRange(data.medicationCount, 0, 5000) &&
+        isValidIntInRange(data.doseLogCount, 0, 200000) &&
+        (!('createdAt' in data) || isValidDateOrTimestamp(data.createdAt));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Per-user profile & preferences (contains PII; owner-only access)
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+        uidUnchanged() &&
+        isValidUser(request.resource.data);
+      allow update: if isOwner(uid) &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['createdAt']) &&
+        isValidUser(request.resource.data);
+      allow delete: if isOwner(uid);
+
+      // User medications
+      match /medications/{medicationId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidMedication(request.resource.data, medicationId);
+        allow update: if isOwner(uid) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+          isValidMedication(request.resource.data, medicationId);
+        allow delete: if isOwner(uid);
+      }
+
+      // User dose logs
+      match /dose_logs/{doseLogId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidDoseLog(request.resource.data, doseLogId);
+        allow update: if isOwner(uid) &&
+          areImmutableFieldsUnchanged(['id']) &&
+          isValidDoseLog(request.resource.data, doseLogId);
+        allow delete: if isOwner(uid);
+      }
+
+      // User backup snapshots metadata
+      match /backups/{backupId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidBackup(request.resource.data);
+        allow update: if isOwner(uid) &&
+          (!('createdAt' in resource.data) || areImmutableFieldsUnchanged(['createdAt'])) &&
+          isValidBackup(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

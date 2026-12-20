@@ -19,6 +19,9 @@ class NotificationService {
   final Map<String, List<Timer>> _webTimers = {};
   final List<Timer> _webSnoozeTimers = [];
 
+  /// Invoked when the user taps a medication notification (passes `medication.id`).
+  ValueChanged<String>? onNotificationTap;
+
   static const String _channelId = 'med_reminders_channel';
   static const String _channelName = 'Medication Reminders';
   static const String _channelDescription =
@@ -72,7 +75,15 @@ class NotificationService {
         linux: linuxSettings,
       );
 
-      final result = await _plugin.initialize(settings: settings);
+      final result = await _plugin.initialize(
+        settings: settings,
+        onDidReceiveNotificationResponse: (response) {
+          final payload = response.payload;
+          if (payload != null && payload.isNotEmpty) {
+            onNotificationTap?.call(payload);
+          }
+        },
+      );
       await _requestNativePermissions();
       _initialized = result ?? true;
     } catch (e) {

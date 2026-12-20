@@ -180,4 +180,29 @@ class StorageService {
     }
     await markInitialized();
   }
+
+  /// Rolls back to the most recent local safety snapshot created before an import.
+  /// Returns `false` if no safety backup exists.
+  Future<bool> restoreSafetyBackup() async {
+    final prefs = await SharedPreferences.getInstance();
+    final snapshot = prefs.getString(_safetyBackupKey);
+    if (snapshot == null || snapshot.isEmpty) return false;
+    final decoded = jsonDecode(snapshot) as Map<String, dynamic>;
+    final medsRaw = decoded['medications'] as List<dynamic>? ?? const [];
+    final logsRaw = decoded['doseLogs'] as List<dynamic>? ?? const [];
+    final meds = medsRaw
+        .map((e) => Medication.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    final logs = logsRaw
+        .map((e) => DoseLog.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    await saveMedications(meds);
+    await saveDoseLogs({for (final l in logs) l.id: l});
+    final themeMode = decoded['themeMode'];
+    if (themeMode is String && (themeMode == 'light' || themeMode == 'dark')) {
+      await saveThemeMode(themeMode);
+    }
+    await markInitialized();
+    return true;
+  }
 }

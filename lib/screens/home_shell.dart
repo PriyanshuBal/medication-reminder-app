@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/medication.dart';
 import '../providers/medication_controller.dart';
+import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hud_components.dart';
 import 'history_screen.dart';
@@ -19,6 +20,35 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    NotificationService.instance.onNotificationTap = _handleNotificationTap;
+  }
+
+  @override
+  void dispose() {
+    if (NotificationService.instance.onNotificationTap ==
+        _handleNotificationTap) {
+      NotificationService.instance.onNotificationTap = null;
+    }
+    super.dispose();
+  }
+
+  void _handleNotificationTap(String medicationId) {
+    if (!mounted) return;
+    final controller = context.read<MedicationController>();
+    final med = controller.medications
+        .where((m) => m.id == medicationId)
+        .firstOrNull;
+    if (med != null) {
+      setState(() => _selectedIndex = 1);
+      _openForm(existing: med);
+    } else {
+      setState(() => _selectedIndex = 0);
+    }
+  }
 
   void _openForm({Medication? existing}) {
     Navigator.of(context).push(

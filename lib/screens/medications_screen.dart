@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../models/medication.dart';
 import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/data_backup_sheet.dart';
 import '../widgets/hud_components.dart';
 import '../widgets/medication_icon.dart';
 
@@ -43,34 +44,61 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Row(
-                  children: [
-                    BreathingGlowDot(
-                      color: theme.colorScheme.primary,
-                      size: 6,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'INVENTORY // ${controller.activeMedications.length} ACTIVE',
-                      style: AppTheme.hudLabelStyle(
-                        context,
-                        fontSize: 10,
-                        color: theme.colorScheme.primary,
-                        letterSpacing: 1.3,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          BreathingGlowDot(
+                            color: theme.colorScheme.primary,
+                            size: 6,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'INVENTORY // ${controller.activeMedications.length} ACTIVE',
+                            style: AppTheme.hudLabelStyle(
+                              context,
+                              fontSize: 10,
+                              color: theme.colorScheme.primary,
+                              letterSpacing: 1.3,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 3),
+                      Text(
+                        'Medications',
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  'Medications',
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
+                IconButton(
+                  tooltip: 'Data, backup & sync',
+                  onPressed: () => DataBackupSheet.show(context),
+                  style: IconButton.styleFrom(
+                    backgroundColor: theme.colorScheme.primary.withValues(
+                      alpha: theme.brightness == Brightness.dark ? 0.12 : 0.08,
+                    ),
+                    side: BorderSide(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.25),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: Icon(
+                    Icons.shield_outlined,
+                    size: 19,
+                    color: theme.colorScheme.primary,
                   ),
                 ),
               ],

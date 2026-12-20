@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../models/dose_log.dart';
 import '../models/medication.dart';
+import '../repositories/local_medication_repository.dart';
+import '../repositories/medication_repository.dart';
 import '../services/notification_service.dart';
 import '../services/storage_service.dart';
+import '../services/sync_coordinator.dart';
 
 class DayAdherenceSummary {
   const DayAdherenceSummary({
@@ -25,13 +28,18 @@ class DayAdherenceSummary {
 
 class MedicationController extends ChangeNotifier {
   MedicationController({
+    MedicationRepository? repository,
     StorageService? storageService,
     NotificationService? notificationService,
-  })  : _storage = storageService ?? StorageService(),
-        _notifications = notificationService ?? NotificationService.instance;
+    CloudSyncAdapter? cloudSyncAdapter,
+  })  : _repository =
+            repository ?? LocalMedicationRepository(storageService: storageService),
+        _notifications = notificationService ?? NotificationService.instance,
+        _cloudSync = cloudSyncAdapter ?? const UnconfiguredCloudSyncAdapter();
 
-  final StorageService _storage;
+  final MedicationRepository _repository;
   final NotificationService _notifications;
+  final CloudSyncAdapter _cloudSync;
   final Uuid _uuid = const Uuid();
 
   List<Medication> _medications = [];
@@ -39,6 +47,7 @@ class MedicationController extends ChangeNotifier {
   DateTime _selectedDate = _stripTime(DateTime.now());
   bool _isLoading = true;
   ThemeMode _themeMode = ThemeMode.dark;
+  SyncState _syncState = SyncState.localOnly;
 
   List<Medication> get medications => List.unmodifiable(_medications);
   List<Medication> get activeMedications =>
@@ -49,11 +58,13 @@ class MedicationController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   ThemeMode get themeMode => _themeMode;
   bool get isDarkMode => _themeMode != ThemeMode.light;
+  SyncState get syncState => _syncState;
+  bool get isCloudConfigured => _cloudSync.isConfigured;
 
   Future<void> toggleThemeMode() async {
     _themeMode =
         _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    await _storage.saveThemeMode(
+    await _repository.saveThemeMode(
       _themeMode == ThemeMode.dark ? 'dark' : 'light',
     );
     notifyListeners();
@@ -92,20 +103,20 @@ class MedicationController extends ChangeNotifier {
     notifyListeners();
 
     await _notifications.initialize();
-    final initialized = await _storage.hasInitialized();
-    final savedTheme = await _storage.loadThemeMode();
+    final initialized = await _repository.hasInitialized();
+    final savedTheme = await _repository.loadThemeMode();
     if (savedTheme == 'light') {
       _themeMode = ThemeMode.light;
     } else if (savedTheme == 'dark') {
       _themeMode = ThemeMode.dark;
     }
-    _medications = await _storage.loadMedications();
-    _doseLogs = await _storage.loadDoseLogs();
+    _medications = await _repository.loadMedications();
+    _doseLogs = await _repository.loadDoseLogs();
 
     if (!initialized) {
       // Production launches start clean with zero auto-seeded sample data.
       // Existing records are never overwritten or deleted.
-      await _storage.markInitialized();
+      await _repository.markInitialized();
     }
 
     for (final med in _medications) {
@@ -114,22 +125,36 @@ class MedicationController extends ChangeNotifier {
       }
     }
 
+    _syncState = _cloudSync.isConfigured ? SyncState.synced : SyncState.localOnly;
     _isLoading = false;
     notifyListeners();
   }
 
   /// Non-destructively inspects current stored records.
-  Future<StorageInspection> inspectStorage() => _storage.inspectRecords();
+  Future<StorageInspection> inspectStorage() => _repository.inspectRecords();
 
   /// Exports a versioned JSON backup of all user medications, logs, and preferences.
-  Future<String> exportBackup() => _storage.exportBackupJson();
+  Future<String> exportBackup() => _repository.exportBackupJson();
 
   /// Safely restores or merges a JSON backup (creates a local safety backup first).
   Future<void> importBackup(String rawJson, {bool merge = true}) async {
-    await _storage.importBackupJson(rawJson, merge: merge);
-    _medications = await _storage.loadMedications();
-    _doseLogs = await _storage.loadDoseLogs();
-    final savedTheme = await _storage.loadThemeMode();
+    await _repository.importBackupJson(rawJson, merge: merge);
+    await _reloadFromRepository();
+  }
+
+  /// Rolls back to the most recent safety snapshot captured before an import.
+  Future<bool> restoreFromSafetyBackup() async {
+    final restored = await _repository.restoreSafetyBackup();
+    if (restored) {
+      await _reloadFromRepository();
+    }
+    return restored;
+  }
+
+  Future<void> _reloadFromRepository() async {
+    _medications = await _repository.loadMedications();
+    _doseLogs = await _repository.loadDoseLogs();
+    final savedTheme = await _repository.loadThemeMode();
     if (savedTheme == 'light') {
       _themeMode = ThemeMode.light;
     } else if (savedTheme == 'dark') {
@@ -181,7 +206,7 @@ class MedicationController extends ChangeNotifier {
   Future<void> addMedication(Medication medication) async {
     final med = medication.copyWith(id: _uuid.v4());
     _medications = [..._medications, med];
-    await _storage.saveMedications(_medications);
+    await _repository.saveMedications(_medications);
     if (med.isActive) {
       await _notifications.rescheduleForMedication(med);
     }
@@ -197,7 +222,7 @@ class MedicationController extends ChangeNotifier {
     final nextList = [..._medications];
     nextList[oldIndex] = updated;
     _medications = nextList;
-    await _storage.saveMedications(_medications);
+    await _repository.saveMedications(_medications);
 
     if (updated.isActive) {
       await _notifications.rescheduleForMedication(updated);
@@ -211,8 +236,8 @@ class MedicationController extends ChangeNotifier {
     await _notifications.cancelForMedication(med);
     _medications = _medications.where((m) => m.id != id).toList();
     _doseLogs.removeWhere((_, log) => log.medicationId == id);
-    await _storage.saveMedications(_medications);
-    await _storage.saveDoseLogs(_doseLogs);
+    await _repository.saveMedications(_medications);
+    await _repository.saveDoseLogs(_doseLogs);
     notifyListeners();
   }
 
@@ -270,7 +295,7 @@ class MedicationController extends ChangeNotifier {
         final nextList = [..._medications];
         nextList[medIndex] = med.copyWith(stockCount: nextStock);
         _medications = nextList;
-        await _storage.saveMedications(_medications);
+        await _repository.saveMedications(_medications);
       }
     }
 
@@ -281,7 +306,7 @@ class MedicationController extends ChangeNotifier {
       );
     }
 
-    await _storage.saveDoseLogs(_doseLogs);
+    await _repository.saveDoseLogs(_doseLogs);
     notifyListeners();
   }
 

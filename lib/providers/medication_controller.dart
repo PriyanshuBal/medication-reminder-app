@@ -60,6 +60,104 @@ class MedicationController extends ChangeNotifier {
   bool get isDarkMode => _themeMode != ThemeMode.light;
   SyncState get syncState => _syncState;
   bool get isCloudConfigured => _cloudSync.isConfigured;
+  String? get authUserId => _cloudSync.currentUserId;
+  String? get authUserEmail => _cloudSync.currentUserEmail;
+  bool get isAnonymousUser => _cloudSync.isAnonymousUser;
+  String? _lastSyncError;
+  String? get lastSyncError => _lastSyncError;
+
+  Future<void> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    _syncState = SyncState.syncing;
+    _lastSyncError = null;
+    notifyListeners();
+    try {
+      await _cloudSync.signInWithEmail(email: email, password: password);
+      await pullFromCloud(merge: true);
+      _syncState = SyncState.synced;
+    } catch (e) {
+      _syncState = SyncState.error;
+      _lastSyncError = e.toString();
+      rethrow;
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<void> createOrLinkAccount({
+    required String email,
+    required String password,
+  }) async {
+    _syncState = SyncState.syncing;
+    _lastSyncError = null;
+    notifyListeners();
+    try {
+      await _cloudSync.linkEmailAccount(email: email, password: password);
+      await syncNow();
+    } catch (e) {
+      _syncState = SyncState.error;
+      _lastSyncError = e.toString();
+      rethrow;
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<void> signOut() async {
+    await _cloudSync.signOut();
+    _syncState =
+        _cloudSync.isConfigured ? SyncState.localOnly : SyncState.localOnly;
+    _lastSyncError = null;
+    notifyListeners();
+  }
+
+  Future<void> syncNow() async {
+    if (!_cloudSync.isConfigured) return;
+    _syncState = SyncState.syncing;
+    _lastSyncError = null;
+    notifyListeners();
+    try {
+      await _cloudSync.pushSnapshot(
+        medications: _medications,
+        doseLogs: _doseLogs,
+        themeMode: isDarkMode ? 'dark' : 'light',
+      );
+      _syncState = SyncState.synced;
+    } catch (e) {
+      _syncState = SyncState.error;
+      _lastSyncError = e.toString();
+      rethrow;
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  Future<void> pullFromCloud({bool merge = true}) async {
+    if (!_cloudSync.isConfigured) return;
+    await _repository.createSafetyBackup();
+    final remote = await _cloudSync.pullSnapshot();
+    if (merge) {
+      final medMap = {for (final m in _medications) m.id: m};
+      for (final m in remote.medications) {
+        medMap[m.id] = m;
+      }
+      _medications = medMap.values.toList();
+      _doseLogs.addAll(remote.doseLogs);
+    } else {
+      _medications = remote.medications;
+      _doseLogs = remote.doseLogs;
+    }
+    await _repository.saveMedications(_medications);
+    await _repository.saveDoseLogs(_doseLogs);
+    for (final med in _medications) {
+      if (med.isActive) {
+        await _notifications.rescheduleForMedication(med);
+      }
+    }
+    notifyListeners();
+  }
 
   Future<void> toggleThemeMode() async {
     _themeMode =

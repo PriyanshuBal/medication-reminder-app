@@ -11,23 +11,30 @@ enum SyncState {
   final String label;
 }
 
-/// Abstract contract for a cloud backend (e.g., Firebase Auth + Cloud Firestore).
-/// Once `firebase_options.dart` and `google-services.json` are configured,
-/// implement this adapter with anonymous sign-in + optional email/password linking
-/// and `FirebaseFirestore.instance` offline persistence.
+/// Abstract contract for a cloud backend (Firebase Auth + Cloud Firestore).
 abstract class CloudSyncAdapter {
   bool get isConfigured;
   String? get currentUserId;
+  String? get currentUserEmail;
   bool get isAnonymousUser;
 
   /// Ensures a session exists (anonymous start on first launch).
   Future<String> ensureSession();
 
-  /// Links an anonymous session to an email/password account so data survives reinstalls.
+  /// Signs in an existing user with email and password.
+  Future<void> signInWithEmail({
+    required String email,
+    required String password,
+  });
+
+  /// Creates an account or upgrades an existing anonymous session.
   Future<void> linkEmailAccount({
     required String email,
     required String password,
   });
+
+  /// Signs out the current Firebase session.
+  Future<void> signOut();
 
   /// Idempotent batched upload using `SetOptions(merge: true)` on `users/{uid}`.
   Future<void> pushSnapshot({
@@ -36,7 +43,7 @@ abstract class CloudSyncAdapter {
     required String themeMode,
   });
 
-  /// Pulls the authenticated user's cloud snapshot for recovery on a new device.
+  /// Pulls the authenticated user's cloud snapshot for recovery after reinstall.
   Future<({List<Medication> medications, Map<String, DoseLog> doseLogs})>
       pullSnapshot();
 }
@@ -52,11 +59,23 @@ class UnconfiguredCloudSyncAdapter implements CloudSyncAdapter {
   String? get currentUserId => null;
 
   @override
+  String? get currentUserEmail => null;
+
+  @override
   bool get isAnonymousUser => true;
 
   @override
   Future<String> ensureSession() => throw StateError(
-        'Firebase is not yet configured. Add google-services.json and firebase_options.dart.',
+        'Firebase is not yet connected. Add android/app/google-services.json and firebase_options.dart.',
+      );
+
+  @override
+  Future<void> signInWithEmail({
+    required String email,
+    required String password,
+  }) =>
+      throw StateError(
+        'Firebase Auth is not yet connected. Add google-services.json to enable sign-in.',
       );
 
   @override
@@ -65,8 +84,11 @@ class UnconfiguredCloudSyncAdapter implements CloudSyncAdapter {
     required String password,
   }) =>
       throw StateError(
-        'Firebase Auth is not yet configured.',
+        'Firebase Auth is not yet connected. Add google-services.json to create an account.',
       );
+
+  @override
+  Future<void> signOut() async {}
 
   @override
   Future<void> pushSnapshot({
@@ -75,13 +97,13 @@ class UnconfiguredCloudSyncAdapter implements CloudSyncAdapter {
     required String themeMode,
   }) =>
       throw StateError(
-        'Cloud Firestore is not yet configured.',
+        'Cloud Firestore is not yet connected.',
       );
 
   @override
   Future<({List<Medication> medications, Map<String, DoseLog> doseLogs})>
       pullSnapshot() =>
       throw StateError(
-        'Cloud Firestore is not yet configured.',
+        'Cloud Firestore is not yet connected.',
       );
 }

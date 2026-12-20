@@ -1,0 +1,160 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+import '../models/dose_log.dart';
+import '../models/medication.dart';
+import 'sync_coordinator.dart';
+
+/// Production Firebase Auth + offline-first Cloud Firestore implementation of [CloudSyncAdapter].
+class FirebaseSyncAdapter implements CloudSyncAdapter {
+  FirebaseSyncAdapter._({required bool configured}) : _configured = configured;
+
+  final bool _configured;
+
+  /// Attempts to initialize Firebase using platform native config
+  /// (`android/app/google-services.json` on Android).
+  ///
+  /// Gracefully returns an unconfigured instance if credentials are missing so
+  /// the app continues working offline-first without crashing.
+  static Future<CloudSyncAdapter> tryInitialize() async {
+    try {
+      await Firebase.initializeApp();
+      // Enable explicit disk-backed offline persistence for Firestore.
+      FirebaseFirestore.instance.settings = const Settings(
+        persistenceEnabled: true,
+        cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+      );
+      return FirebaseSyncAdapter._(configured: true);
+    } catch (e) {
+      debugPrint('Firebase not initialized (running local-only): $e');
+      return const UnconfiguredCloudSyncAdapter();
+    }
+  }
+
+  FirebaseAuth get _auth => FirebaseAuth.instance;
+  FirebaseFirestore get _firestore => FirebaseFirestore.instance;
+
+  @override
+  bool get isConfigured => _configured;
+
+  @override
+  String? get currentUserId => _configured ? _auth.currentUser?.uid : null;
+
+  @override
+  String? get currentUserEmail => _configured ? _auth.currentUser?.email : null;
+
+  @override
+  bool get isAnonymousUser =>
+      _configured ? (_auth.currentUser?.isAnonymous ?? true) : true;
+
+  @override
+  Future<String> ensureSession() async {
+    final existing = _auth.currentUser;
+    if (existing != null) return existing.uid;
+    final cred = await _auth.signInAnonymously();
+    final uid = cred.user?.uid;
+    if (uid == null) {
+      throw StateError('Anonymous Firebase sign-in returned no user ID.');
+    }
+    return uid;
+  }
+
+  @override
+  Future<void> signInWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    await _auth.signInWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+  }
+
+  @override
+  Future<void> linkEmailAccount({
+    required String email,
+    required String password,
+  }) async {
+    final trimmed = email.trim();
+    final current = _auth.currentUser;
+
+    if (current != null && current.isAnonymous) {
+      // Upgrade the anonymous user in place so their UID & cloud data stay intact.
+      final credential = EmailAuthProvider.credential(
+        email: trimmed,
+        password: password,
+      );
+      await current.linkWithCredential(credential);
+    } else {
+      await _auth.createUserWithEmailAndPassword(
+        email: trimmed,
+        password: password,
+      );
+    }
+  }
+
+  @override
+  Future<void> signOut() async {
+    await _auth.signOut();
+  }
+
+  @override
+  Future<void> pushSnapshot({
+    required List<Medication> medications,
+    required Map<String, DoseLog> doseLogs,
+    required String themeMode,
+  }) async {
+    final uid = await ensureSession();
+    final userRef = _firestore.collection('users').doc(uid);
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    final batch = _firestore.batch();
+    batch.set(
+      userRef,
+      {
+        if (currentUserEmail != null) 'email': currentUserEmail,
+        'themeMode': themeMode,
+        'schemaVersion': 1,
+        'createdAt': nowIso,
+        'updatedAt': nowIso,
+      },
+      SetOptions(merge: true),
+    );
+
+    for (final med in medications) {
+      final ref = userRef.collection('medications').doc(med.id);
+      final data = med.toJson()..['updatedAt'] = nowIso;
+      batch.set(ref, data, SetOptions(merge: true));
+    }
+
+    for (final log in doseLogs.values) {
+      final ref = userRef.collection('dose_logs').doc(log.id);
+      final data = log.toJson()..['updatedAt'] = nowIso;
+      batch.set(ref, data, SetOptions(merge: true));
+    }
+
+    await batch.commit();
+  }
+
+  @override
+  Future<({List<Medication> medications, Map<String, DoseLog> doseLogs})>
+      pullSnapshot() async {
+    final uid = await ensureSession();
+    final userRef = _firestore.collection('users').doc(uid);
+
+    final medsSnap = await userRef.collection('medications').get();
+    final logsSnap = await userRef.collection('dose_logs').get();
+
+    final medications = medsSnap.docs
+        .map((doc) => Medication.fromJson(doc.data()))
+        .toList();
+    final doseLogs = <String, DoseLog>{};
+    for (final doc in logsSnap.docs) {
+      final log = DoseLog.fromJson(doc.data());
+      doseLogs[log.id] = log;
+    }
+
+    return (medications: medications, doseLogs: doseLogs);
+  }
+}

@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/adherence_ring.dart';
 import '../widgets/dose_card.dart';
 import '../widgets/hud_components.dart';
+import 'auth_screen.dart';
 
 class TodayScreen extends StatelessWidget {
   const TodayScreen({super.key, required this.onAddMedication});
@@ -82,6 +83,33 @@ class TodayScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+                // User Account & Cloud Sync button
+                IconButton(
+                  tooltip: 'Account & cloud sync',
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AuthScreen(),
+                    ),
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: theme.colorScheme.primary
+                        .withValues(alpha: isDark ? 0.12 : 0.08),
+                    side: BorderSide(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.25),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: Icon(
+                    controller.authUserEmail != null
+                        ? Icons.verified_user_rounded
+                        : Icons.person_outline_rounded,
+                    size: 19,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 6),
                 // Light / Dark Mode toggle
                 IconButton(
                   tooltip:

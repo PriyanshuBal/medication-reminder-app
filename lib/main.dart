@@ -2,20 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/medication_controller.dart';
 import 'screens/home_shell.dart';
+import 'services/firebase_sync_adapter.dart';
+import 'services/sync_coordinator.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const MedicationReminderApp());
+  final cloudSync = await FirebaseSyncAdapter.tryInitialize();
+  runApp(MedicationReminderApp(cloudSyncAdapter: cloudSync));
 }
 
 class MedicationReminderApp extends StatelessWidget {
-  const MedicationReminderApp({super.key});
+  const MedicationReminderApp({
+    super.key,
+    this.cloudSyncAdapter = const UnconfiguredCloudSyncAdapter(),
+  });
+
+  final CloudSyncAdapter cloudSyncAdapter;
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<MedicationController>(
-      create: (_) => MedicationController()..initialize(),
+      create: (_) =>
+          MedicationController(cloudSyncAdapter: cloudSyncAdapter)..initialize(),
       child: Consumer<MedicationController>(
         builder: (context, controller, _) {
           return MaterialApp(

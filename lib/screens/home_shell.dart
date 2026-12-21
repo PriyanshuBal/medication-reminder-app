@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/dose_log.dart';
 import '../models/medication.dart';
 import '../providers/medication_controller.dart';
 import '../services/notification_service.dart';
@@ -25,6 +26,8 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     NotificationService.instance.onNotificationTap = _handleNotificationTap;
+    NotificationService.instance.onAlarmTakeAction = _handleAlarmTakeAction;
+    NotificationService.instance.onAlarmSnoozeAction = _handleAlarmSnoozeAction;
   }
 
   @override
@@ -33,7 +36,61 @@ class _HomeShellState extends State<HomeShell> {
         _handleNotificationTap) {
       NotificationService.instance.onNotificationTap = null;
     }
+    if (NotificationService.instance.onAlarmTakeAction ==
+        _handleAlarmTakeAction) {
+      NotificationService.instance.onAlarmTakeAction = null;
+    }
+    if (NotificationService.instance.onAlarmSnoozeAction ==
+        _handleAlarmSnoozeAction) {
+      NotificationService.instance.onAlarmSnoozeAction = null;
+    }
     super.dispose();
+  }
+
+  void _handleAlarmTakeAction(String medicationId) {
+    if (!mounted) return;
+    final controller = context.read<MedicationController>();
+    final todayDoses = controller.getDosesForDate(DateTime.now());
+    final pending = todayDoses
+        .where(
+          (d) =>
+              d.medication.id == medicationId &&
+              d.status != DoseStatus.taken &&
+              d.status != DoseStatus.skipped,
+        )
+        .firstOrNull;
+    if (pending != null) {
+      controller.logDoseStatus(pending, DoseStatus.taken);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Logged ${pending.medication.name} as taken.')),
+      );
+    }
+  }
+
+  void _handleAlarmSnoozeAction(String medicationId) {
+    if (!mounted) return;
+    final controller = context.read<MedicationController>();
+    final todayDoses = controller.getDosesForDate(DateTime.now());
+    final pending = todayDoses
+        .where(
+          (d) =>
+              d.medication.id == medicationId &&
+              d.status != DoseStatus.taken &&
+              d.status != DoseStatus.skipped,
+        )
+        .firstOrNull;
+    if (pending != null) {
+      controller.logDoseStatus(
+        pending,
+        DoseStatus.snoozed,
+        snoozeDuration: const Duration(minutes: 10),
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Snoozed ${pending.medication.name} for 10 min.'),
+        ),
+      );
+    }
   }
 
   void _handleNotificationTap(String medicationId) {

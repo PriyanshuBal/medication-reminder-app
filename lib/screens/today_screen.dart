@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/dose_log.dart';
 import '../providers/medication_controller.dart';
+import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/adherence_ring.dart';
 import '../widgets/dose_card.dart';
@@ -358,61 +359,87 @@ class TodayScreen extends StatelessWidget {
       context: context,
       showDragHandle: true,
       builder: (ctx) {
-        final supported = !kIsWeb || controller.isWebNotificationsSupported;
-        final granted = supported && controller.isNotificationPermissionGranted;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+        return FutureBuilder<AlarmPermissionStatus>(
+          future: controller.getAlarmPermissionStatus(),
+          builder: (ctx, snapshot) {
+            final supported =
+                !kIsWeb || controller.isWebNotificationsSupported;
+            final status = snapshot.data;
+            final notifOk = status?.notificationsEnabled ??
+                controller.isNotificationPermissionGranted;
+            final exactOk = kIsWeb ? false : (status?.exactAlarmsAllowed ?? false);
+
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      !supported
-                          ? Icons.info_outline_rounded
-                          : granted
-                              ? Icons.notifications_active_rounded
-                              : Icons.notifications_off_outlined,
-                      color: !supported
-                          ? AppTheme.lowStockAmber
-                          : granted
-                              ? AppTheme.statusTaken
-                              : AppTheme.statusSnoozed,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        !supported
-                            ? 'Browser notifications unavailable'
-                            : granted
-                                ? 'Notifications enabled'
-                                : 'Enable notifications',
-                        style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  !supported
-                      ? 'This browser context does not expose the Notification API (window.Notification is undefined). Open the app on http://localhost or https:// in a standard Chrome tab, or run on Android/iOS for native alarms.'
-                      : kIsWeb
-                          ? 'Chrome delivers scheduled medication and snooze reminders while this tab remains open. Browsers do not support OS-level background alarms when the tab is closed.'
-                          : 'Allow notifications so your device can alert you at each scheduled dose time.',
-                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                      ),
-                ),
-                if (supported) ...[
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      if (!granted)
+                    Row(
+                      children: [
+                        Icon(
+                          !supported
+                              ? Icons.info_outline_rounded
+                              : notifOk
+                                  ? Icons.alarm_on_rounded
+                                  : Icons.alarm_off_rounded,
+                          color: !supported
+                              ? AppTheme.lowStockAmber
+                              : notifOk
+                                  ? AppTheme.statusTaken
+                                  : AppTheme.statusSnoozed,
+                        ),
+                        const SizedBox(width: 10),
                         Expanded(
+                          child: Text(
+                            !supported
+                                ? 'Browser alarms unavailable'
+                                : 'Alarm & Sound Settings',
+                            style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      !supported
+                          ? 'Open on http://localhost or https:// in Chrome, or use the Android app for full ringing lock-screen alarms.'
+                          : kIsWeb
+                              ? 'Chrome plays reminders while this tab stays open. On Android, alarms use the custom looping sound and wake the lock screen.'
+                              : 'Uses the dedicated Alarm audio stream with custom looping chime, vibration, lock-screen wake, and TAKEN / SNOOZE actions.',
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                    if (supported && !kIsWeb) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _PermissionChip(
+                            label: notifOk
+                                ? 'NOTIFICATIONS: ON'
+                                : 'NOTIFICATIONS: OFF',
+                            ok: notifOk,
+                          ),
+                          _PermissionChip(
+                            label: exactOk
+                                ? 'EXACT ALARMS: ON'
+                                : 'EXACT ALARMS: OFF',
+                            ok: exactOk,
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (supported) ...[
+                      const SizedBox(height: 16),
+                      if (!notifOk || (!kIsWeb && !exactOk))
+                        SizedBox(
+                          width: double.infinity,
                           child: FilledButton.icon(
                             onPressed: () async {
                               final ok = await controller
@@ -422,42 +449,47 @@ class TodayScreen extends StatelessWidget {
                               _showSnack(
                                 context,
                                 ok
-                                    ? 'Notifications enabled!'
-                                    : 'Permission blocked. Allow notifications in Chrome site settings.',
+                                    ? 'Alarm permissions updated!'
+                                    : 'Enable Notifications & Alarms in Android Settings.',
                               );
                             },
                             icon: const Icon(
-                              Icons.notifications_rounded,
+                              Icons.security_rounded,
                               size: 18,
                             ),
-                            label: const Text('ALLOW NOTIFICATIONS'),
+                            label: const Text('GRANT ALARM PERMISSIONS'),
                           ),
-                        )
-                      else
-                        Expanded(
-                          child: FilledButton.icon(
+                        ),
+                      if (notifOk) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
                             onPressed: () async {
-                              final sent =
-                                  await controller.sendTestNotification();
+                              final scheduled =
+                                  await controller.scheduleTestAlarm(
+                                delay: const Duration(seconds: 5),
+                              );
                               if (!ctx.mounted) return;
                               Navigator.of(ctx).pop();
                               _showSnack(
                                 context,
-                                sent
-                                    ? 'Test notification sent!'
-                                    : 'Could not display notification. Check Chrome site settings.',
+                                scheduled
+                                    ? 'Alarm rings in 5s — lock your screen to test!'
+                                    : 'Could not schedule test alarm.',
                               );
                             },
-                            icon: const Icon(Icons.send_rounded, size: 18),
-                            label: const Text('SEND TEST ALERT'),
+                            icon: const Icon(Icons.alarm_add_rounded, size: 18),
+                            label: const Text('TEST RINGING ALARM (5S)'),
                           ),
                         ),
+                      ],
                     ],
-                  ),
-                ],
-              ],
-            ),
-          ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -836,6 +868,30 @@ class _DailyProgressCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PermissionChip extends StatelessWidget {
+  const _PermissionChip({required this.label, required this.ok});
+
+  final String label;
+  final bool ok;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = ok ? AppTheme.statusTaken : AppTheme.statusSnoozed;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        label,
+        style: AppTheme.hudLabelStyle(context, fontSize: 9.2, color: color),
       ),
     );
   }

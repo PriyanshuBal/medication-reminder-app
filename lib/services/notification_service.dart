@@ -5,6 +5,16 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../models/medication.dart';
 
+class AlarmPermissionStatus {
+  const AlarmPermissionStatus({
+    required this.notificationsEnabled,
+    required this.exactAlarmsAllowed,
+  });
+
+  final bool notificationsEnabled;
+  final bool exactAlarmsAllowed;
+}
+
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
@@ -22,15 +32,29 @@ class NotificationService {
   /// Invoked when the user taps a medication notification (passes `medication.id`).
   ValueChanged<String>? onNotificationTap;
 
-  static const String _channelId = 'med_reminders_channel';
-  static const String _channelName = 'Medication Reminders';
+  /// Invoked when the user taps the **TAKEN** action button on an alarm.
+  ValueChanged<String>? onAlarmTakeAction;
+
+  /// Invoked when the user taps the **SNOOZE 10M** action button on an alarm.
+  ValueChanged<String>? onAlarmSnoozeAction;
+
+  /// New channel ID so Android 8+ applies the alarm audio usage & custom sound
+  /// instead of reusing an older cached notification channel.
+  static const String _channelId = 'med_alarms_v2_channel';
+  static const String _channelName = 'Medication Alarms';
   static const String _channelDescription =
-      'Scheduled alarms and reminders to take your medications on time.';
+      'High-priority ringing alarms with custom sound for scheduled medications.';
+
+  static const String actionTakenId = 'action_taken';
+  static const String actionSnoozeId = 'action_snooze';
+
+  /// Android `Notification.FLAG_INSISTENT` (0x00000004) keeps looping the alarm
+  /// sound until the user taps, dismisses, or selects an action.
+  static const int _flagInsistent = 4;
 
   bool get isInitialized => _initialized;
 
   /// Whether the browser exposes the Web `Notification` API in the current context.
-  /// Returns `false` in non-HTTPS / non-localhost origins or restricted webviews.
   bool get isWebNotificationsSupported {
     if (!kIsWeb) return false;
     try {
@@ -77,18 +101,28 @@ class NotificationService {
 
       final result = await _plugin.initialize(
         settings: settings,
-        onDidReceiveNotificationResponse: (response) {
-          final payload = response.payload;
-          if (payload != null && payload.isNotEmpty) {
-            onNotificationTap?.call(payload);
-          }
-        },
+        onDidReceiveNotificationResponse: _handleNotificationResponse,
       );
       await _requestNativePermissions();
       _initialized = result ?? true;
     } catch (e) {
       debugPrint('NotificationService init skipped: $e');
     }
+  }
+
+  void _handleNotificationResponse(NotificationResponse response) {
+    final payload = response.payload;
+    if (payload == null || payload.isEmpty) return;
+
+    if (response.actionId == actionTakenId) {
+      onAlarmTakeAction?.call(payload);
+      return;
+    }
+    if (response.actionId == actionSnoozeId) {
+      onAlarmSnoozeAction?.call(payload);
+      return;
+    }
+    onNotificationTap?.call(payload);
   }
 
   Future<void> _requestNativePermissions() async {
@@ -99,6 +133,7 @@ class NotificationService {
             AndroidFlutterLocalNotificationsPlugin>();
         await androidPlugin?.requestNotificationsPermission();
         await androidPlugin?.requestExactAlarmsPermission();
+        await androidPlugin?.requestFullScreenIntentPermission();
       } else if (defaultTargetPlatform == TargetPlatform.iOS) {
         final iosPlugin = _plugin.resolvePlatformSpecificImplementation<
             IOSFlutterLocalNotificationsPlugin>();
@@ -113,16 +148,49 @@ class NotificationService {
     }
   }
 
-  /// Must be called from a user gesture (button tap) on Chrome/Web so the browser
-  /// displays the permission prompt instead of silently blocking it.
+  /// Checks live Android/platform permission state for diagnostics UI.
+  Future<AlarmPermissionStatus> getPermissionStatus() async {
+    if (kIsWeb) {
+      final granted = isWebPermissionGranted;
+      return AlarmPermissionStatus(
+        notificationsEnabled: granted,
+        exactAlarmsAllowed: false,
+      );
+    }
+    if (!_initialized) {
+      return const AlarmPermissionStatus(
+        notificationsEnabled: false,
+        exactAlarmsAllowed: false,
+      );
+    }
+    try {
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        final notif = await androidPlugin?.areNotificationsEnabled() ?? false;
+        final exact =
+            await androidPlugin?.canScheduleExactNotifications() ?? false;
+        return AlarmPermissionStatus(
+          notificationsEnabled: notif,
+          exactAlarmsAllowed: exact,
+        );
+      }
+    } catch (e) {
+      debugPrint('Permission status check failed: $e');
+    }
+    return const AlarmPermissionStatus(
+      notificationsEnabled: true,
+      exactAlarmsAllowed: true,
+    );
+  }
+
+  /// Must be called from a user gesture (button tap) on Chrome/Web.
   Future<bool> requestPermissions() async {
     if (!_initialized) {
       await initialize();
     }
     if (kIsWeb) {
-      if (!isWebNotificationsSupported) {
-        return false;
-      }
+      if (!isWebNotificationsSupported) return false;
       try {
         final webPlugin = _plugin.resolvePlatformSpecificImplementation<
             WebFlutterLocalNotificationsPlugin>();
@@ -134,29 +202,52 @@ class NotificationService {
       }
     }
     await _requestNativePermissions();
-    return true;
+    final status = await getPermissionStatus();
+    return status.notificationsEnabled;
   }
 
-  NotificationDetails _details() {
-    const androidDetails = AndroidNotificationDetails(
+  NotificationDetails _alarmDetails({bool insistent = true}) {
+    final androidDetails = AndroidNotificationDetails(
       _channelId,
       _channelName,
       channelDescription: _channelDescription,
       importance: Importance.max,
-      priority: Priority.high,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.alarm,
+      audioAttributesUsage: AudioAttributesUsage.alarm,
       playSound: true,
+      sound: const RawResourceAndroidNotificationSound('med_alarm'),
       enableVibration: true,
+      vibrationPattern: Int64List.fromList([0, 600, 300, 600, 300, 600]),
+      fullScreenIntent: true,
+      autoCancel: true,
+      additionalFlags: insistent ? Int32List.fromList([_flagInsistent]) : null,
+      actions: const [
+        AndroidNotificationAction(
+          actionTakenId,
+          'TAKEN',
+          showsUserInterface: true,
+          cancelNotification: true,
+        ),
+        AndroidNotificationAction(
+          actionSnoozeId,
+          'SNOOZE 10M',
+          showsUserInterface: true,
+          cancelNotification: true,
+        ),
+      ],
     );
     const darwinDetails = DarwinNotificationDetails(
       presentAlert: true,
       presentBadge: true,
       presentSound: true,
+      interruptionLevel: InterruptionLevel.timeSensitive,
     );
-    return const NotificationDetails(
+    return NotificationDetails(
       android: androidDetails,
       iOS: darwinDetails,
       macOS: darwinDetails,
-      web: WebNotificationDetails(),
+      web: const WebNotificationDetails(),
     );
   }
 
@@ -183,12 +274,53 @@ class NotificationService {
         id: id,
         title: title,
         body: body,
-        notificationDetails: _details(),
+        notificationDetails: _alarmDetails(insistent: false),
         payload: payload,
       );
       return true;
     } catch (e) {
       debugPrint('Failed to show notification: $e');
+      return false;
+    }
+  }
+
+  /// Schedules a real ringing alarm 5 seconds in the future so the user can
+  /// lock their Android screen and verify the custom sound, vibration, and
+  /// wake-screen behavior end-to-end.
+  Future<bool> scheduleTestAlarm({
+    Duration delay = const Duration(seconds: 5),
+  }) async {
+    if (!_initialized) {
+      await initialize();
+    }
+    if (!_initialized) return false;
+
+    const testId = 999888;
+    const title = 'Medication Alarm Test';
+    const body = 'Your custom ringing alarm is active and working properly.';
+
+    if (kIsWeb) {
+      Timer(delay, () {
+        showImmediateNotification(id: testId, title: title, body: body);
+      });
+      return isWebPermissionGranted;
+    }
+
+    try {
+      final scheduleMode = await _androidScheduleMode();
+      final scheduled = tz.TZDateTime.now(tz.local).add(delay);
+      await _plugin.zonedSchedule(
+        id: testId,
+        title: title,
+        body: body,
+        scheduledDate: scheduled,
+        notificationDetails: _alarmDetails(insistent: true),
+        androidScheduleMode: scheduleMode,
+        payload: 'test_alarm',
+      );
+      return true;
+    } catch (e) {
+      debugPrint('Failed to schedule test alarm: $e');
       return false;
     }
   }
@@ -229,7 +361,6 @@ class NotificationService {
               '${medication.instructions.isNotEmpty ? ' • ${medication.instructions}' : ''}',
           payload: medication.id,
         );
-        // Schedule the next occurrence after firing.
         _scheduleWebTimers(medication);
       });
       timers.add(timer);
@@ -295,7 +426,7 @@ class NotificationService {
             body: '${medication.dosageLabel}'
                 '${medication.instructions.isNotEmpty ? ' • ${medication.instructions}' : ''}',
             scheduledDate: scheduled,
-            notificationDetails: _details(),
+            notificationDetails: _alarmDetails(insistent: true),
             androidScheduleMode: scheduleMode,
             matchDateTimeComponents: DateTimeComponents.time,
             payload: medication.id,
@@ -319,7 +450,7 @@ class NotificationService {
               body: '${medication.dosageLabel}'
                   '${medication.instructions.isNotEmpty ? ' • ${medication.instructions}' : ''}',
               scheduledDate: scheduled,
-              notificationDetails: _details(),
+              notificationDetails: _alarmDetails(insistent: true),
               androidScheduleMode: scheduleMode,
               matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
               payload: medication.id,
@@ -328,7 +459,7 @@ class NotificationService {
         }
       }
     } catch (e) {
-      debugPrint('Failed to schedule notifications for ${medication.name}: $e');
+      debugPrint('Failed to schedule alarm for ${medication.name}: $e');
     }
   }
 
@@ -345,7 +476,7 @@ class NotificationService {
         }
       }
     } catch (e) {
-      debugPrint('Failed to cancel notifications for ${medication.name}: $e');
+      debugPrint('Failed to cancel alarm for ${medication.name}: $e');
     }
   }
 
@@ -358,7 +489,7 @@ class NotificationService {
             .hashCode
             .abs() %
         2147483647;
-    final title = 'Snoozed Reminder: ${medication.name}';
+    final title = 'Snoozed Alarm: ${medication.name}';
     final body = '${medication.dosageLabel}'
         '${medication.instructions.isNotEmpty ? ' • ${medication.instructions}' : ''}';
 
@@ -385,12 +516,12 @@ class NotificationService {
         title: title,
         body: body,
         scheduledDate: scheduled,
-        notificationDetails: _details(),
+        notificationDetails: _alarmDetails(insistent: true),
         androidScheduleMode: scheduleMode,
         payload: medication.id,
       );
     } catch (e) {
-      debugPrint('Failed to schedule snooze for ${medication.name}: $e');
+      debugPrint('Failed to schedule snooze alarm for ${medication.name}: $e');
     }
   }
 }

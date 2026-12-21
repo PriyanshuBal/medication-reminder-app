@@ -189,8 +189,18 @@ class MedicationController extends ChangeNotifier {
     return _notifications.showImmediateNotification(
       id: 999999,
       title: 'Medication Reminder',
-      body: 'Browser notifications are working! Keep this tab open for reminders.',
+      body: 'Custom alarm sound is ready!',
     );
+  }
+
+  Future<bool> scheduleTestAlarm({
+    Duration delay = const Duration(seconds: 5),
+  }) {
+    return _notifications.scheduleTestAlarm(delay: delay);
+  }
+
+  Future<AlarmPermissionStatus> getAlarmPermissionStatus() {
+    return _notifications.getPermissionStatus();
   }
 
   static DateTime _stripTime(DateTime date) =>

@@ -2,8 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:medication_reminder_app/models/dose_log.dart';
 import 'package:medication_reminder_app/models/medication.dart';
 import 'package:medication_reminder_app/providers/medication_controller.dart';
+import 'package:medication_reminder_app/services/notification_service.dart';
 import 'package:medication_reminder_app/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/data/latest_all.dart' as tz;
+import 'package:timezone/timezone.dart' as tz;
 import 'fixtures/dev_fixtures.dart';
 
 void main() {
@@ -177,6 +180,45 @@ void main() {
       final reloaded = MedicationController(storageService: storage);
       await reloaded.initialize();
       expect(reloaded.isDarkMode, isFalse);
+    });
+  });
+
+  group('NotificationService timezone scheduling', () {
+    test('nextAlarmDateTime matches exact local wall-clock instant in IST (+05:30)',
+        () {
+      tz.initializeTimeZones();
+      tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
+
+      // Simulated device local time: 2026-12-22 00:00
+      final fakeNow = DateTime(2026, 12, 22, 0, 0);
+      final targetTime = const DoseTime(hour: 0, minute: 2);
+      final scheduled = NotificationService.nextAlarmDateTime(
+        time: targetTime,
+        nowOverride: fakeNow,
+      );
+
+      final expectedEpoch = DateTime(2026, 12, 22, 0, 2).millisecondsSinceEpoch;
+      expect(scheduled.millisecondsSinceEpoch, expectedEpoch);
+      expect(
+        scheduled.difference(tz.TZDateTime.from(fakeNow, tz.local)),
+        const Duration(minutes: 2),
+      );
+    });
+
+    test('nextAlarmDateTime rolls over to tomorrow if time already passed today',
+        () {
+      tz.initializeTimeZones();
+      tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
+
+      final fakeNow = DateTime(2026, 12, 22, 10, 30);
+      final targetTime = const DoseTime(hour: 8, minute: 0);
+      final scheduled = NotificationService.nextAlarmDateTime(
+        time: targetTime,
+        nowOverride: fakeNow,
+      );
+
+      final expected = DateTime(2026, 12, 23, 8, 0);
+      expect(scheduled.millisecondsSinceEpoch, expected.millisecondsSinceEpoch);
     });
   });
 }

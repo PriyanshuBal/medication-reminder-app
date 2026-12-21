@@ -203,6 +203,10 @@ class MedicationController extends ChangeNotifier {
     return _notifications.getPermissionStatus();
   }
 
+  Future<int> getPendingAlarmCount() {
+    return _notifications.getPendingAlarmCount();
+  }
+
   static DateTime _stripTime(DateTime date) =>
       DateTime(date.year, date.month, date.day);
 

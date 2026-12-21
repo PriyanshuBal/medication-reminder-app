@@ -79,10 +79,69 @@ class NotificationService {
     }
   }
 
+  /// Configures `tz.local` from the device's real `DateTime.now().timeZoneOffset`
+  /// so scheduled wall-clock alarms match the user's local time (e.g. IST +05:30)
+  /// instead of defaulting to UTC.
+  void _configureLocalTimeZone() {
+    tz.initializeTimeZones();
+    final deviceOffsetMs = DateTime.now().timeZoneOffset.inMilliseconds;
+    if (deviceOffsetMs == 0) {
+      tz.setLocalLocation(tz.UTC);
+      return;
+    }
+
+    tz.Location? bestMatch;
+    for (final loc in tz.timeZoneDatabase.locations.values) {
+      if (loc.currentTimeZone.offset.inMilliseconds != deviceOffsetMs) continue;
+      if (loc.name == 'Asia/Kolkata' && deviceOffsetMs == 19800000) {
+        bestMatch = loc;
+        break;
+      }
+      if (loc.name.contains('/') && !loc.name.startsWith('Etc/')) {
+        bestMatch ??= loc;
+      }
+    }
+    if (bestMatch != null) {
+      tz.setLocalLocation(bestMatch);
+    }
+  }
+
+  /// Computes the exact next local wall-clock `TZDateTime` for a medication alarm
+  /// using Dart's native local `DateTime.now()`, guaranteeing accuracy even in
+  /// non-UTC / half-hour offset timezones (e.g., `+05:30`, `+05:45`).
+  static tz.TZDateTime nextAlarmDateTime({
+    required DoseTime time,
+    int? weekday,
+    DateTime? nowOverride,
+  }) {
+    final now = nowOverride ?? DateTime.now();
+    var target = DateTime(now.year, now.month, now.day, time.hour, time.minute);
+    if (weekday != null) {
+      while (target.weekday != weekday || !target.isAfter(now)) {
+        target = target.add(const Duration(days: 1));
+      }
+    } else if (!target.isAfter(now)) {
+      target = target.add(const Duration(days: 1));
+    }
+    return tz.TZDateTime.from(target, tz.local);
+  }
+
+  /// Returns how many alarms are currently registered with Android's AlarmManager.
+  Future<int> getPendingAlarmCount() async {
+    if (kIsWeb || !_initialized) return 0;
+    try {
+      final pending = await _plugin.pendingNotificationRequests();
+      return pending.length;
+    } catch (e) {
+      debugPrint('Failed to list pending alarms: $e');
+      return 0;
+    }
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
     try {
-      tz.initializeTimeZones();
+      _configureLocalTimeZone();
       const androidSettings =
           AndroidInitializationSettings('@mipmap/ic_launcher');
       const darwinSettings = DarwinInitializationSettings(
@@ -394,6 +453,9 @@ class NotificationService {
   }
 
   Future<void> rescheduleForMedication(Medication medication) async {
+    if (!_initialized) {
+      await initialize();
+    }
     if (!_initialized) return;
     await cancelForMedication(medication);
     if (!medication.isActive) return;
@@ -405,21 +467,14 @@ class NotificationService {
 
     try {
       final scheduleMode = await _androidScheduleMode();
-      final now = tz.TZDateTime.now(tz.local);
       for (final time in medication.scheduleTimes) {
         if (medication.daysOfWeek.isEmpty ||
             medication.daysOfWeek.length == 7) {
-          var scheduled = tz.TZDateTime(
-            tz.local,
-            now.year,
-            now.month,
-            now.day,
-            time.hour,
-            time.minute,
+          final scheduled = nextAlarmDateTime(time: time);
+          debugPrint(
+            'Scheduling daily alarm for ${medication.name} at $scheduled '
+            '(tz=${tz.local.name}, mode=$scheduleMode)',
           );
-          if (scheduled.isBefore(now)) {
-            scheduled = scheduled.add(const Duration(days: 1));
-          }
           await _plugin.zonedSchedule(
             id: _notificationId(medication.id, time),
             title: 'Time for ${medication.name}',
@@ -433,17 +488,11 @@ class NotificationService {
           );
         } else {
           for (final weekday in medication.daysOfWeek) {
-            var scheduled = tz.TZDateTime(
-              tz.local,
-              now.year,
-              now.month,
-              now.day,
-              time.hour,
-              time.minute,
+            final scheduled = nextAlarmDateTime(time: time, weekday: weekday);
+            debugPrint(
+              'Scheduling weekly alarm for ${medication.name} at $scheduled '
+              '(weekday=$weekday, tz=${tz.local.name}, mode=$scheduleMode)',
             );
-            while (scheduled.weekday != weekday || scheduled.isBefore(now)) {
-              scheduled = scheduled.add(const Duration(days: 1));
-            }
             await _plugin.zonedSchedule(
               id: _notificationId(medication.id, time, weekday: weekday),
               title: 'Time for ${medication.name}',

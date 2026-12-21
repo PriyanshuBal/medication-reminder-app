@@ -359,15 +359,29 @@ class TodayScreen extends StatelessWidget {
       context: context,
       showDragHandle: true,
       builder: (ctx) {
-        return FutureBuilder<AlarmPermissionStatus>(
-          future: controller.getAlarmPermissionStatus(),
+        return FutureBuilder<(AlarmPermissionStatus, int)>(
+          future: Future.wait([
+            controller.getAlarmPermissionStatus(),
+            controller.getPendingAlarmCount(),
+          ]).then(
+            (results) => (
+              results[0] as AlarmPermissionStatus,
+              results[1] as int,
+            ),
+          ),
           builder: (ctx, snapshot) {
             final supported =
                 !kIsWeb || controller.isWebNotificationsSupported;
-            final status = snapshot.data;
+            final status = snapshot.data?.$1;
+            final pendingCount = snapshot.data?.$2 ?? 0;
             final notifOk = status?.notificationsEnabled ??
                 controller.isNotificationPermissionGranted;
             final exactOk = kIsWeb ? false : (status?.exactAlarmsAllowed ?? false);
+            final tzOffset = DateTime.now().timeZoneOffset;
+            final sign = tzOffset.isNegative ? '-' : '+';
+            final absMins = tzOffset.inMinutes.abs();
+            final tzLabel =
+                'UTC$sign${(absMins ~/ 60).toString().padLeft(2, '0')}:${(absMins % 60).toString().padLeft(2, '0')}';
 
             return SafeArea(
               child: Padding(
@@ -431,6 +445,10 @@ class TodayScreen extends StatelessWidget {
                                 ? 'EXACT ALARMS: ON'
                                 : 'EXACT ALARMS: OFF',
                             ok: exactOk,
+                          ),
+                          _PermissionChip(
+                            label: 'ACTIVE ALARMS: $pendingCount ($tzLabel)',
+                            ok: pendingCount > 0 || controller.activeMedications.isEmpty,
                           ),
                         ],
                       ),

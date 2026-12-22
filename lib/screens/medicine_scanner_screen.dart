@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -20,7 +21,19 @@ class MedicineScannerScreen extends StatefulWidget {
 class _MedicineScannerScreenState extends State<MedicineScannerScreen>
     with SingleTickerProviderStateMixin {
   final MobileScannerController _scannerController = MobileScannerController(
-    detectionSpeed: DetectionSpeed.noDuplicates,
+    detectionSpeed: DetectionSpeed.normal,
+    detectionTimeoutMs: 180,
+    cameraResolution: const Size(1920, 1080),
+    autoZoom: true,
+    formats: const [
+      BarcodeFormat.ean13,
+      BarcodeFormat.ean8,
+      BarcodeFormat.upcA,
+      BarcodeFormat.upcE,
+      BarcodeFormat.code128,
+      BarcodeFormat.code39,
+      BarcodeFormat.dataMatrix,
+    ],
   );
   final MedicineDatabaseService _dbService = MedicineDatabaseService();
   final TextEditingController _manualController = TextEditingController();
@@ -33,6 +46,8 @@ class _MedicineScannerScreenState extends State<MedicineScannerScreen>
   bool _torchOn = false;
   String? _statusMessage;
   String? _lastScannedCode;
+  String? _candidateCode;
+  int _confirmCount = 0;
   String? _recognizedText;
   List<MedicineLookupResult> _ocrMatches = [];
 
@@ -61,9 +76,23 @@ class _MedicineScannerScreenState extends State<MedicineScannerScreen>
     if (_mode != _ScanMode.barcode || _isLookingUp) return;
     final code = capture.barcodes
         .map((b) => b.rawValue?.trim() ?? '')
-        .firstWhere((v) => v.isNotEmpty, orElse: () => '');
+        .firstWhere((v) => v.length >= 6, orElse: () => '');
     if (code.isEmpty || code == _lastScannedCode) return;
 
+    // Require 2 consistent reads of the same code to eliminate misreads.
+    if (code == _candidateCode) {
+      _confirmCount++;
+    } else {
+      _candidateCode = code;
+      _confirmCount = 1;
+      setState(() {
+        _statusMessage = 'Stabilizing lock on $code...';
+      });
+      return;
+    }
+
+    if (_confirmCount < 2) return;
+    await HapticFeedback.mediumImpact();
     await _lookupCode(code);
   }
 
@@ -428,156 +457,183 @@ class _MedicineScannerScreenState extends State<MedicineScannerScreen>
 
   Widget _buildBarcodeBody(BuildContext context, Color accent) {
     final theme = Theme.of(context);
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: MobileScanner(
-            controller: _scannerController,
-            onDetect: _onDetect,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const boxWidth = 276.0;
+        const boxHeight = 160.0;
+        final scanWindow = Rect.fromCenter(
+          center: Offset(
+            constraints.maxWidth / 2,
+            (constraints.maxHeight - 130) / 2,
           ),
-        ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  radius: 0.9,
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.58),
-                  ],
+          width: boxWidth,
+          height: boxHeight,
+        );
+
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: MobileScanner(
+                controller: _scannerController,
+                scanWindow: scanWindow,
+                onDetect: _onDetect,
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      radius: 0.9,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.58),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-        Center(
-          child: Container(
-            width: 260,
-            height: 170,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: accent.withValues(alpha: 0.85),
-                width: 1.8,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: accent.withValues(alpha: 0.28),
-                  blurRadius: 18,
-                ),
-              ],
-            ),
-            child: AnimatedBuilder(
-              animation: _scanLineController,
-              builder: (context, _) {
-                final top = 12.0 + (_scanLineController.value * 140.0);
-                return Stack(
-                  children: [
-                    Positioned(
-                      left: 10,
-                      right: 10,
-                      top: top,
-                      child: Container(
-                        height: 2,
-                        decoration: BoxDecoration(
-                          color: accent,
-                          boxShadow: [
-                            BoxShadow(
-                              color: accent.withValues(alpha: 0.75),
-                              blurRadius: 8,
-                            ),
-                          ],
-                        ),
-                      ),
+            Positioned.fromRect(
+              rect: scanWindow,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.9),
+                    width: 2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.3),
+                      blurRadius: 18,
                     ),
                   ],
-                );
-              },
-            ),
-          ),
-        ),
-        Positioned(
-          left: 16,
-          right: 16,
-          bottom: 20,
-          child: SafeArea(
-            top: false,
-            child: GlassHudCard(
-              enableBlur: true,
-              accentColor: accent,
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      if (_isLookingUp)
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppTheme.cyanAccent,
-                          ),
-                        )
-                      else
-                        BreathingGlowDot(color: accent, size: 7),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _statusMessage ??
-                              'Align medicine box barcode / NDC inside the frame.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _manualController,
-                          style: AppTheme.monoStyle(
-                            context,
-                            fontSize: 12,
-                            color: Colors.white,
-                          ),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: 'Or type NDC / barcode...',
-                            hintStyle: const TextStyle(
-                              color: Colors.white54,
-                              fontSize: 12,
+                ),
+                child: AnimatedBuilder(
+                  animation: _scanLineController,
+                  builder: (context, _) {
+                    final top = 12.0 + (_scanLineController.value * 132.0);
+                    return Stack(
+                      children: [
+                        Positioned(
+                          left: 10,
+                          right: 10,
+                          top: top,
+                          child: Container(
+                            height: 2,
+                            decoration: BoxDecoration(
+                              color: accent,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: accent.withValues(alpha: 0.8),
+                                  blurRadius: 8,
+                                ),
+                              ],
                             ),
-                            fillColor: Colors.black.withValues(alpha: 0.4),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: _isLookingUp
-                            ? null
-                            : () {
-                                final code = _manualController.text.trim();
-                                if (code.isNotEmpty) {
-                                  _lookupCode(code);
-                                }
-                              },
-                        child: const Text('LOOKUP'),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-        ),
-      ],
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 20,
+              child: SafeArea(
+                top: false,
+                child: GlassHudCard(
+                  enableBlur: true,
+                  accentColor: accent,
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (_isLookingUp)
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppTheme.cyanAccent,
+                              ),
+                            )
+                          else
+                            BreathingGlowDot(color: accent, size: 7),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _statusMessage ??
+                                  'Hold steady — pharma barcode lock (EAN/UPC/DataMatrix).',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          if (_lastScannedCode != null && !_isLookingUp)
+                            TextButton(
+                              onPressed: () {
+                                setState(() {
+                                  _lastScannedCode = null;
+                                  _candidateCode = null;
+                                  _confirmCount = 0;
+                                  _statusMessage = null;
+                                });
+                              },
+                              child: const Text('RESCAN'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _manualController,
+                              style: AppTheme.monoStyle(
+                                context,
+                                fontSize: 12,
+                                color: Colors.white,
+                              ),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                hintText: 'Or type NDC / barcode...',
+                                hintStyle: const TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 12,
+                                ),
+                                fillColor: Colors.black.withValues(alpha: 0.4),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            onPressed: _isLookingUp
+                                ? null
+                                : () {
+                                    final code = _manualController.text.trim();
+                                    if (code.isNotEmpty) {
+                                      _lookupCode(code);
+                                    }
+                                  },
+                            child: const Text('LOOKUP'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

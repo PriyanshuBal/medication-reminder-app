@@ -134,7 +134,10 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
       await _auth.signInWithCredential(credential);
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) {
-        throw StateError('Google Sign-In was canceled.');
+        throw StateError(
+          'Google Sign-In was canceled (or this APK SHA-1 fingerprint is not '
+          'yet added in Firebase Console → Project settings).',
+        );
       }
       throw StateError(
         'Google Sign-In error (${e.code.name}): ${e.description ?? "Verify Google provider and SHA-1 fingerprint in Firebase Console."}',

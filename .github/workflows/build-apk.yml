@@ -36,7 +36,14 @@ jobs:
         run: flutter build apk --release
 
       - name: Print APK SHA-1 fingerprint (for Firebase Google Sign-In)
-        run: keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk | grep -E "SHA1:|SHA256:" || true
+        run: |
+          echo "=== Keystore SHA-1 / SHA-256 ==="
+          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          echo "=== APK apksigner certs ==="
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | grep -E "SHA-1|SHA-256" || true
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

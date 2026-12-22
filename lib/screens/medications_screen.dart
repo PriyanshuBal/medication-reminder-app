@@ -82,6 +82,27 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Add medication',
+                  onPressed: widget.onAddMedication,
+                  style: IconButton.styleFrom(
+                    backgroundColor: theme.colorScheme.primary.withValues(
+                      alpha: theme.brightness == Brightness.dark ? 0.16 : 0.12,
+                    ),
+                    side: BorderSide(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.35),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: Icon(
+                    Icons.add_rounded,
+                    size: 20,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
                   tooltip: 'Data, backup & sync',
                   onPressed: () => DataBackupSheet.show(context),
                   style: IconButton.styleFrom(

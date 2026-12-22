@@ -161,75 +161,9 @@ class _HomeShellState extends State<HomeShell> {
           ),
         ),
       ),
-      floatingActionButton: _selectedIndex == 2
-          ? null
-          : Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: _HudFab(onPressed: () => _openForm()),
-            ),
       bottomNavigationBar: _FuturisticNavBar(
         selectedIndex: _selectedIndex,
         onSelect: (index) => setState(() => _selectedIndex = index),
-      ),
-    );
-  }
-}
-
-class _HudFab extends StatelessWidget {
-  const _HudFab({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final accent = theme.colorScheme.primary;
-
-    return HudReactiveTap(
-      onTap: onPressed,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: isDark
-                ? [AppTheme.cyanAccent, AppTheme.neonBlue]
-                : [AppTheme.lightCyanAccent, AppTheme.lightBlue],
-          ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.3),
-            width: 0.8,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: accent.withValues(alpha: isDark ? 0.38 : 0.28),
-              blurRadius: isDark ? 18 : 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.add_rounded,
-              size: 20,
-              color: isDark ? const Color(0xFF041318) : Colors.white,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              'ADD MED',
-              style: AppTheme.hudLabelStyle(
-                context,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
-                color: isDark ? const Color(0xFF041318) : Colors.white,
-                letterSpacing: 1.2,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -96,37 +96,50 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
     }
   }
 
+  static const String _webClientId =
+      '254611852351-dipo8g30k908va0fl61v05i16bk9d6f3.apps.googleusercontent.com';
+
   @override
   Future<void> signInWithGoogle() async {
-    final googleSignIn = GoogleSignIn.instance;
-    if (!_googleInitialized) {
-      await googleSignIn.initialize();
-      _googleInitialized = true;
-    }
+    try {
+      final googleSignIn = GoogleSignIn.instance;
+      if (!_googleInitialized) {
+        await googleSignIn.initialize(serverClientId: _webClientId);
+        _googleInitialized = true;
+      }
 
-    final account = await googleSignIn.authenticate();
-    final idToken = account.authentication.idToken;
-    if (idToken == null || idToken.isEmpty) {
-      throw StateError(
-        'Google Sign-In did not return an ID token. Verify the Google provider '
-        'and SHA-1 fingerprint are configured in Firebase Console.',
-      );
-    }
+      final account = await googleSignIn.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw StateError(
+          'Google Sign-In returned no ID token. Enable Google Sign-In in '
+          'Firebase Console, add this APK SHA-1 fingerprint, and update '
+          'android/app/google-services.json.',
+        );
+      }
 
-    final credential = GoogleAuthProvider.credential(idToken: idToken);
-    final current = _auth.currentUser;
-    if (current != null && current.isAnonymous) {
-      try {
-        await current.linkWithCredential(credential);
-        return;
-      } on FirebaseAuthException catch (e) {
-        if (e.code != 'credential-already-in-use' &&
-            e.code != 'email-already-in-use') {
-          rethrow;
+      final credential = GoogleAuthProvider.credential(idToken: idToken);
+      final current = _auth.currentUser;
+      if (current != null && current.isAnonymous) {
+        try {
+          await current.linkWithCredential(credential);
+          return;
+        } on FirebaseAuthException catch (e) {
+          if (e.code != 'credential-already-in-use' &&
+              e.code != 'email-already-in-use') {
+            rethrow;
+          }
         }
       }
+      await _auth.signInWithCredential(credential);
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        throw StateError('Google Sign-In was canceled.');
+      }
+      throw StateError(
+        'Google Sign-In error (${e.code.name}): ${e.description ?? "Verify Google provider and SHA-1 fingerprint in Firebase Console."}',
+      );
     }
-    await _auth.signInWithCredential(credential);
   }
 
   @override

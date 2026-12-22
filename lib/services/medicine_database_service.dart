@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../models/medication.dart';
+import 'indian_medicines_catalog.dart';
 
 class MedicineLookupResult {
   const MedicineLookupResult({
@@ -224,8 +225,9 @@ class MedicineDatabaseService {
     }
   }
 
-  /// Searches medicines by name using **NIH RxTerms** (fast autocomplete)
-  /// and **OpenFDA NDC** (richer dosage/manufacturer details).
+  /// Searches medicines by name using our **offline Indian Medicines Catalog**
+  /// first (instant matches for Telma CT 40, Dolo 650, Pan 40, etc.), then
+  /// merges live results from **NIH RxTerms** and **OpenFDA NDC**.
   Future<List<MedicineLookupResult>> searchByName(String query) async {
     final trimmed = query.trim();
     if (trimmed.length < 2) return const [];
@@ -233,6 +235,16 @@ class MedicineDatabaseService {
     final results = <MedicineLookupResult>[];
     final seen = <String>{};
 
+    // 1. Instant offline Indian medicines catalog matches first.
+    for (final item in IndianMedicinesCatalog.search(trimmed)) {
+      final key =
+          '${item.name.toLowerCase()}_${item.dosage}_${item.form.key}';
+      if (seen.add(key)) {
+        results.add(item);
+      }
+    }
+
+    // 2. Live online NIH RxTerms + OpenFDA matches.
     final fetched = await Future.wait([
       _searchRxTerms(trimmed),
       _searchOpenFdaByName(trimmed),
@@ -248,7 +260,64 @@ class MedicineDatabaseService {
       }
     }
 
-    return results.take(20).toList();
+    return results.take(24).toList();
+  }
+
+  /// Parses raw OCR text captured from a medicine strip/box into candidate
+  /// [MedicineLookupResult] entries (offline Indian DB + best-effort fallback
+  /// extracted from the scanned text).
+  Future<List<MedicineLookupResult>> matchOcrText(String rawText) async {
+    final clean = rawText.trim();
+    if (clean.isEmpty) return const [];
+
+    final matches = <MedicineLookupResult>[];
+    final seen = <String>{};
+
+    for (final item in IndianMedicinesCatalog.matchOcrText(clean)) {
+      final key =
+          '${item.name.toLowerCase()}_${item.dosage}_${item.form.key}';
+      if (seen.add(key)) matches.add(item);
+    }
+
+    // Also try querying online APIs using the most prominent line/token.
+    final lines = clean
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.length >= 3 && RegExp(r'[a-zA-Z]{3,}').hasMatch(l))
+        .toList();
+
+    if (lines.isNotEmpty) {
+      final queryLine = lines.first.length > 32
+          ? lines.first.substring(0, 32)
+          : lines.first;
+      final online = await Future.wait([
+        _searchRxTerms(queryLine),
+        _searchOpenFdaByName(queryLine),
+      ]);
+      for (final list in online) {
+        for (final item in list) {
+          final key =
+              '${item.name.toLowerCase()}_${item.dosage}_${item.form.key}';
+          if (seen.add(key)) matches.add(item);
+        }
+      }
+    }
+
+    // Fallback: build a direct auto-fill entry from OCR strength/form/text.
+    if (matches.isEmpty && lines.isNotEmpty) {
+      final strength = parseStrength(clean);
+      matches.add(
+        MedicineLookupResult(
+          name: lines.first,
+          dosage: strength.dosage,
+          unit: strength.unit,
+          form: parseForm(clean),
+          source: 'OCR Text',
+        ),
+      );
+    }
+
+    return matches.take(8).toList();
   }
 
   Future<List<MedicineLookupResult>> _searchRxTerms(String query) async {

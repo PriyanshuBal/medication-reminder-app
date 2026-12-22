@@ -211,8 +211,8 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
                   Expanded(
                     child: FilledButton.icon(
                       onPressed: _openScanner,
-                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                      label: const Text('SCAN BARCODE'),
+                      icon: const Icon(Icons.document_scanner_rounded, size: 18),
+                      label: const Text('SCAN / OCR'),
                       style: FilledButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 12),
                       ),

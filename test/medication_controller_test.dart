@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:medication_reminder_app/models/dose_log.dart';
 import 'package:medication_reminder_app/models/medication.dart';
 import 'package:medication_reminder_app/providers/medication_controller.dart';
+import 'package:medication_reminder_app/services/indian_medicines_catalog.dart';
 import 'package:medication_reminder_app/services/medicine_database_service.dart';
 import 'package:medication_reminder_app/services/notification_service.dart';
 import 'package:medication_reminder_app/services/storage_service.dart';
@@ -284,6 +285,25 @@ void main() {
           MedicineDatabaseService.buildNdcCandidates('0300090045011');
       expect(candidates, contains('0009-0045-01'));
       expect(candidates, contains('00090-045-01'));
+    });
+
+    test('finds Indian medicines like Telma CT 40 and Dolo 650 offline', () {
+      final telma = IndianMedicinesCatalog.search('Telma CT 40');
+      expect(telma, isNotEmpty);
+      expect(telma.first.name, contains('Telma CT 40'));
+      expect(telma.first.dosage, '40');
+      expect(telma.first.genericName, contains('Telmisartan'));
+
+      final dolo = IndianMedicinesCatalog.search('dolo 650');
+      expect(dolo, isNotEmpty);
+      expect(dolo.first.name, 'Dolo 650');
+    });
+
+    test('matches raw OCR strip text against Indian medicines catalog', () {
+      const stripText = 'Rx\nTELMA-CT 40/12.5\nTelmisartan & Chlorthalidone Tablets\nGlenmark';
+      final matches = IndianMedicinesCatalog.matchOcrText(stripText);
+      expect(matches, isNotEmpty);
+      expect(matches.first.name, 'Telma CT 40/12.5');
     });
   });
 }

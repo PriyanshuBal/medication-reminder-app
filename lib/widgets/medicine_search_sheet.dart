@@ -80,12 +80,12 @@ class _MedicineSearchSheetState extends State<MedicineSearchSheet> {
                   BreathingGlowDot(color: accent, size: 7),
                   const SizedBox(width: 8),
                   Text(
-                    'MEDICINE DATABASE // OPENFDA + RXTERMS',
+                    'DATABASE // INDIA DB + OPENFDA + RXTERMS',
                     style: AppTheme.hudLabelStyle(
                       context,
-                      fontSize: 10.5,
+                      fontSize: 10.2,
                       color: accent,
-                      letterSpacing: 1.2,
+                      letterSpacing: 1.1,
                     ),
                   ),
                 ],
@@ -96,7 +96,7 @@ class _MedicineSearchSheetState extends State<MedicineSearchSheet> {
                 autofocus: true,
                 textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
-                  hintText: 'Type medicine name (e.g., Metformin, Aspirin)...',
+                  hintText: 'Search (e.g., Telma CT 40, Dolo 650, Pan 40)...',
                   prefixIcon: Icon(Icons.search_rounded),
                 ),
                 onChanged: _onQueryChanged,

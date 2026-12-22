@@ -181,6 +181,24 @@ void main() {
       await reloaded.initialize();
       expect(reloaded.isDarkMode, isFalse);
     });
+
+    test('auth gate prompts on first launch and persists guest mode choice',
+        () async {
+      final storage = StorageService();
+      final controller = MedicationController(storageService: storage);
+      await controller.initialize();
+
+      expect(controller.shouldShowAuthGate, isTrue);
+      expect(controller.hasChosenGuest, isFalse);
+
+      await controller.continueAsGuest();
+      expect(controller.shouldShowAuthGate, isFalse);
+      expect(controller.hasChosenGuest, isTrue);
+
+      final reloaded = MedicationController(storageService: storage);
+      await reloaded.initialize();
+      expect(reloaded.shouldShowAuthGate, isFalse);
+    });
   });
 
   group('NotificationService timezone scheduling', () {

@@ -27,7 +27,18 @@ class StorageService {
   static const String _doseLogsKey = 'dose_logs_v1';
   static const String _initializedKey = 'has_initialized_v1';
   static const String _themeModeKey = 'theme_mode_v1';
+  static const String _guestModeKey = 'has_chosen_guest_v1';
   static const String _schemaVersionKey = 'schema_version_v1';
+
+  Future<bool> hasChosenGuest() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_guestModeKey) ?? false;
+  }
+
+  Future<void> setChosenGuest(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_guestModeKey, value);
+  }
   static const String _safetyBackupKey = 'safety_backup_v1';
   static const String _safetyBackupTimeKey = 'safety_backup_at_v1';
 

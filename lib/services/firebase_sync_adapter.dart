@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../models/dose_log.dart';
 import '../models/medication.dart';
 import 'sync_coordinator.dart';
@@ -11,6 +12,7 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
   FirebaseSyncAdapter._({required bool configured}) : _configured = configured;
 
   final bool _configured;
+  bool _googleInitialized = false;
 
   /// Attempts to initialize Firebase using platform native config
   /// (`android/app/google-services.json` on Android).
@@ -95,7 +97,45 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
   }
 
   @override
+  Future<void> signInWithGoogle() async {
+    final googleSignIn = GoogleSignIn.instance;
+    if (!_googleInitialized) {
+      await googleSignIn.initialize();
+      _googleInitialized = true;
+    }
+
+    final account = await googleSignIn.authenticate();
+    final idToken = account.authentication.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      throw StateError(
+        'Google Sign-In did not return an ID token. Verify the Google provider '
+        'and SHA-1 fingerprint are configured in Firebase Console.',
+      );
+    }
+
+    final credential = GoogleAuthProvider.credential(idToken: idToken);
+    final current = _auth.currentUser;
+    if (current != null && current.isAnonymous) {
+      try {
+        await current.linkWithCredential(credential);
+        return;
+      } on FirebaseAuthException catch (e) {
+        if (e.code != 'credential-already-in-use' &&
+            e.code != 'email-already-in-use') {
+          rethrow;
+        }
+      }
+    }
+    await _auth.signInWithCredential(credential);
+  }
+
+  @override
   Future<void> signOut() async {
+    try {
+      if (_googleInitialized) {
+        await GoogleSignIn.instance.signOut();
+      }
+    } catch (_) {}
     await _auth.signOut();
   }
 

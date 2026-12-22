@@ -11,6 +11,9 @@ abstract class MedicationRepository {
   Future<String?> loadThemeMode();
   Future<void> saveThemeMode(String mode);
 
+  Future<bool> hasChosenGuest();
+  Future<void> setChosenGuest(bool value);
+
   Future<List<Medication>> loadMedications();
   Future<void> saveMedications(List<Medication> medications);
 

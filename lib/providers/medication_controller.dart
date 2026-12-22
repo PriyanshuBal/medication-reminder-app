@@ -46,6 +46,7 @@ class MedicationController extends ChangeNotifier {
   Map<String, DoseLog> _doseLogs = {};
   DateTime _selectedDate = _stripTime(DateTime.now());
   bool _isLoading = true;
+  bool _hasChosenGuest = false;
   ThemeMode _themeMode = ThemeMode.dark;
   SyncState _syncState = SyncState.localOnly;
 
@@ -65,6 +66,39 @@ class MedicationController extends ChangeNotifier {
   bool get isAnonymousUser => _cloudSync.isAnonymousUser;
   String? _lastSyncError;
   String? get lastSyncError => _lastSyncError;
+  bool get hasChosenGuest => _hasChosenGuest;
+  bool get isSignedInWithAccount =>
+      _cloudSync.isConfigured &&
+      _cloudSync.currentUserId != null &&
+      !_cloudSync.isAnonymousUser;
+
+  /// True on first launch until the user signs in with Google/Email or taps Guest mode.
+  bool get shouldShowAuthGate => !isSignedInWithAccount && !_hasChosenGuest;
+
+  Future<void> continueAsGuest() async {
+    _hasChosenGuest = true;
+    await _repository.setChosenGuest(true);
+    notifyListeners();
+  }
+
+  Future<void> signInWithGoogle() async {
+    _syncState = SyncState.syncing;
+    _lastSyncError = null;
+    notifyListeners();
+    try {
+      await _cloudSync.signInWithGoogle();
+      _hasChosenGuest = false;
+      await _repository.setChosenGuest(false);
+      await pullFromCloud(merge: true);
+      await syncNow();
+    } catch (e) {
+      _syncState = SyncState.error;
+      _lastSyncError = e.toString();
+      rethrow;
+    } finally {
+      notifyListeners();
+    }
+  }
 
   Future<void> signInWithEmail({
     required String email,
@@ -75,6 +109,8 @@ class MedicationController extends ChangeNotifier {
     notifyListeners();
     try {
       await _cloudSync.signInWithEmail(email: email, password: password);
+      _hasChosenGuest = false;
+      await _repository.setChosenGuest(false);
       await pullFromCloud(merge: true);
       _syncState = SyncState.synced;
     } catch (e) {
@@ -95,6 +131,8 @@ class MedicationController extends ChangeNotifier {
     notifyListeners();
     try {
       await _cloudSync.linkEmailAccount(email: email, password: password);
+      _hasChosenGuest = false;
+      await _repository.setChosenGuest(false);
       await syncNow();
     } catch (e) {
       _syncState = SyncState.error;
@@ -107,8 +145,9 @@ class MedicationController extends ChangeNotifier {
 
   Future<void> signOut() async {
     await _cloudSync.signOut();
-    _syncState =
-        _cloudSync.isConfigured ? SyncState.localOnly : SyncState.localOnly;
+    _hasChosenGuest = false;
+    await _repository.setChosenGuest(false);
+    _syncState = SyncState.localOnly;
     _lastSyncError = null;
     notifyListeners();
   }
@@ -216,6 +255,7 @@ class MedicationController extends ChangeNotifier {
 
     await _notifications.initialize();
     final initialized = await _repository.hasInitialized();
+    _hasChosenGuest = await _repository.hasChosenGuest();
     final savedTheme = await _repository.loadThemeMode();
     if (savedTheme == 'light') {
       _themeMode = ThemeMode.light;

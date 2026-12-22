@@ -33,6 +33,9 @@ abstract class CloudSyncAdapter {
     required String password,
   });
 
+  /// Signs in or links an account using Google Sign-In.
+  Future<void> signInWithGoogle();
+
   /// Signs out the current Firebase session.
   Future<void> signOut();
 
@@ -85,6 +88,11 @@ class UnconfiguredCloudSyncAdapter implements CloudSyncAdapter {
   }) =>
       throw StateError(
         'Firebase Auth is not yet connected. Add google-services.json to create an account.',
+      );
+
+  @override
+  Future<void> signInWithGoogle() => throw StateError(
+        'Google Sign-In requires Firebase configuration (google-services.json).',
       );
 
   @override

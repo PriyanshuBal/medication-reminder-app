@@ -23,6 +23,12 @@ class LocalMedicationRepository implements MedicationRepository {
   Future<void> saveThemeMode(String mode) => _storage.saveThemeMode(mode);
 
   @override
+  Future<bool> hasChosenGuest() => _storage.hasChosenGuest();
+
+  @override
+  Future<void> setChosenGuest(bool value) => _storage.setChosenGuest(value);
+
+  @override
   Future<List<Medication>> loadMedications() => _storage.loadMedications();
 
   @override

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/medication_controller.dart';
+import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'services/firebase_sync_adapter.dart';
 import 'services/sync_coordinator.dart';
 import 'theme/app_theme.dart';
+import 'widgets/hud_components.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,13 +29,29 @@ class MedicationReminderApp extends StatelessWidget {
           MedicationController(cloudSyncAdapter: cloudSyncAdapter)..initialize(),
       child: Consumer<MedicationController>(
         builder: (context, controller, _) {
+          final Widget rootScreen;
+          if (controller.isLoading) {
+            rootScreen = const Scaffold(
+              body: HudGridBackground(
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            );
+          } else if (controller.shouldShowAuthGate) {
+            rootScreen = const AuthScreen(isLaunchGate: true);
+          } else {
+            rootScreen = const HomeShell();
+          }
+
           return MaterialApp(
             title: 'Medication Reminder',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.lightTheme(),
             darkTheme: AppTheme.darkTheme(),
             themeMode: controller.themeMode,
-            home: const HomeShell(),
+            home: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              child: rootScreen,
+            ),
           );
         },
       ),

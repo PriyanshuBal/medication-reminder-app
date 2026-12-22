@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:medication_reminder_app/models/dose_log.dart';
 import 'package:medication_reminder_app/models/medication.dart';
 import 'package:medication_reminder_app/providers/medication_controller.dart';
+import 'package:medication_reminder_app/services/medicine_database_service.dart';
 import 'package:medication_reminder_app/services/notification_service.dart';
 import 'package:medication_reminder_app/services/storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -237,6 +238,52 @@ void main() {
 
       final expected = DateTime(2026, 12, 23, 8, 0);
       expect(scheduled.millisecondsSinceEpoch, expected.millisecondsSinceEpoch);
+    });
+  });
+
+  group('MedicineDatabaseService parsing', () {
+    test('maps dosage forms accurately', () {
+      expect(
+        MedicineDatabaseService.parseForm('CAPSULE, DELAYED RELEASE'),
+        MedicationForm.capsule,
+      );
+      expect(
+        MedicineDatabaseService.parseForm('ORAL SYRUP SOLUTION'),
+        MedicationForm.liquid,
+      );
+      expect(
+        MedicineDatabaseService.parseForm('OPHTHALMIC DROPS'),
+        MedicationForm.drops,
+      );
+      expect(
+        MedicineDatabaseService.parseForm('METERED INHALER AEROSOL'),
+        MedicationForm.inhaler,
+      );
+      expect(
+        MedicineDatabaseService.parseForm('INJECTION, SOLUTION'),
+        MedicationForm.injection,
+      );
+      expect(
+        MedicineDatabaseService.parseForm('TABLET, FILM COATED'),
+        MedicationForm.tablet,
+      );
+    });
+
+    test('parses strength strings into dosage and unit', () {
+      final s1 = MedicineDatabaseService.parseStrength('500 mg');
+      expect(s1.dosage, '500');
+      expect(s1.unit, 'mg');
+
+      final s2 = MedicineDatabaseService.parseStrength('1000 IU');
+      expect(s2.dosage, '1000');
+      expect(s2.unit, 'IU');
+    });
+
+    test('generates dashed FDA NDC candidates from UPC-12 / EAN-13 barcode', () {
+      final candidates =
+          MedicineDatabaseService.buildNdcCandidates('0300090045011');
+      expect(candidates, contains('0009-0045-01'));
+      expect(candidates, contains('00090-045-01'));
     });
   });
 }

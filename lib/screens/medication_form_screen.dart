@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/medication.dart';
 import '../providers/medication_controller.dart';
+import '../services/medicine_database_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hud_components.dart';
 import '../widgets/medication_icon.dart';
+import '../widgets/medicine_search_sheet.dart';
+import 'medicine_scanner_screen.dart';
 
 class MedicationFormScreen extends StatefulWidget {
   const MedicationFormScreen({super.key, this.existing});
@@ -68,6 +71,56 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
     _thresholdController.dispose();
     _notesController.dispose();
     super.dispose();
+  }
+
+  void _applyLookupResult(MedicineLookupResult result) {
+    setState(() {
+      _nameController.text = result.name;
+      if (result.dosage.isNotEmpty) {
+        _dosageController.text = result.dosage;
+        _unitController.text = result.unit;
+      }
+      _form = result.form;
+      if (result.instructions.isNotEmpty &&
+          _instructionsController.text.trim().isEmpty) {
+        _instructionsController.text = result.instructions;
+      }
+      final noteParts = <String>[];
+      if (result.genericName.isNotEmpty &&
+          result.genericName.toLowerCase() != result.name.toLowerCase()) {
+        noteParts.add('Generic: ${result.genericName}');
+      }
+      if (result.manufacturer.isNotEmpty) {
+        noteParts.add('Mfr: ${result.manufacturer}');
+      }
+      if (result.barcode.isNotEmpty) {
+        noteParts.add('Barcode: ${result.barcode}');
+      }
+      if (noteParts.isNotEmpty) {
+        _notesController.text = noteParts.join(' • ');
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Auto-filled "${result.name}" from ${result.source}.'),
+      ),
+    );
+  }
+
+  Future<void> _openScanner() async {
+    final result = await Navigator.of(context).push<MedicineLookupResult>(
+      MaterialPageRoute(builder: (_) => const MedicineScannerScreen()),
+    );
+    if (result != null && mounted) {
+      _applyLookupResult(result);
+    }
+  }
+
+  Future<void> _openDatabaseSearch() async {
+    final result = await MedicineSearchSheet.show(context);
+    if (result != null && mounted) {
+      _applyLookupResult(result);
+    }
   }
 
   Future<void> _addReminderTime() async {
@@ -153,6 +206,32 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
             children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: _openScanner,
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                      label: const Text('SCAN BARCODE'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _openDatabaseSearch,
+                      icon: const Icon(Icons.manage_search_rounded, size: 18),
+                      label: const Text('SEARCH DB'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
               GlassHudCard(
                 accentColor: selectedColor,
                 showCornerTicks: true,

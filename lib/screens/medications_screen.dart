@@ -4,8 +4,10 @@ import '../models/medication.dart';
 import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/data_backup_sheet.dart';
+import '../widgets/export_schedule_sheet.dart';
 import '../widgets/hud_components.dart';
 import '../widgets/medication_icon.dart';
+import 'sharing_screen.dart';
 
 class MedicationsScreen extends StatefulWidget {
   const MedicationsScreen({
@@ -103,6 +105,31 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                 ),
                 const SizedBox(width: 6),
                 IconButton(
+                  tooltip: 'Caregiver & family sharing',
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SharingScreen(),
+                    ),
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: theme.colorScheme.primary.withValues(
+                      alpha: theme.brightness == Brightness.dark ? 0.12 : 0.08,
+                    ),
+                    side: BorderSide(
+                      color: theme.colorScheme.primary.withValues(alpha: 0.25),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: Icon(
+                    Icons.group_outlined,
+                    size: 19,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton(
                   tooltip: 'Data, backup & sync',
                   onPressed: () => DataBackupSheet.show(context),
                   style: IconButton.styleFrom(
@@ -179,6 +206,23 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                         selected: _showLowStockOnly,
                         onSelected: (selected) =>
                             setState(() => _showLowStockOnly = selected),
+                      ),
+                      ActionChip(
+                        avatar: Icon(
+                          Icons.picture_as_pdf_rounded,
+                          size: 15,
+                          color: theme.colorScheme.primary,
+                        ),
+                        label: Text(
+                          'Export schedule (PDF)',
+                          style: AppTheme.hudLabelStyle(
+                            context,
+                            fontSize: 10.2,
+                            color: theme.colorScheme.primary,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        onPressed: () => ExportScheduleSheet.show(context),
                       ),
                     ],
                   ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/medication.dart';
+import '../models/schedule.dart';
 import '../providers/medication_controller.dart';
 import '../services/medicine_database_service.dart';
 import '../theme/app_theme.dart';
@@ -21,14 +22,20 @@ class MedicationFormScreen extends StatefulWidget {
 class _MedicationFormScreenState extends State<MedicationFormScreen> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _compositionController;
   late final TextEditingController _dosageController;
   late final TextEditingController _unitController;
   late final TextEditingController _instructionsController;
   late final TextEditingController _stockController;
   late final TextEditingController _thresholdController;
   late final TextEditingController _notesController;
+  late final TextEditingController _intervalDaysController;
 
   late MedicationForm _form;
+  late MealRelation _mealRelation;
+  late RecurrenceType _recurrence;
+  late DateTime _startDate;
+  DateTime? _endDate;
   late int _colorValue;
   late List<DoseTime> _times;
   late List<int> _selectedDays;
@@ -41,6 +48,8 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
     super.initState();
     final med = widget.existing;
     _nameController = TextEditingController(text: med?.name ?? '');
+    _compositionController =
+        TextEditingController(text: med?.composition ?? '');
     _dosageController = TextEditingController(text: med?.dosage ?? '1');
     _unitController = TextEditingController(text: med?.unit ?? 'mg');
     _instructionsController =
@@ -50,8 +59,14 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
     _thresholdController =
         TextEditingController(text: (med?.lowStockThreshold ?? 7).toString());
     _notesController = TextEditingController(text: med?.notes ?? '');
+    _intervalDaysController =
+        TextEditingController(text: (med?.intervalDays ?? 2).toString());
 
     _form = med?.form ?? MedicationForm.tablet;
+    _mealRelation = med?.mealRelation ?? MealRelation.none;
+    _recurrence = med?.recurrence ?? RecurrenceType.daily;
+    _startDate = med?.startDate ?? DateTime.now();
+    _endDate = med?.endDate;
     _colorValue =
         med?.colorValue ?? AppTheme.medicationPalette.first.toARGB32();
     _times = med != null
@@ -64,18 +79,23 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
   @override
   void dispose() {
     _nameController.dispose();
+    _compositionController.dispose();
     _dosageController.dispose();
     _unitController.dispose();
     _instructionsController.dispose();
     _stockController.dispose();
     _thresholdController.dispose();
     _notesController.dispose();
+    _intervalDaysController.dispose();
     super.dispose();
   }
 
   void _applyLookupResult(MedicineLookupResult result) {
     setState(() {
       _nameController.text = result.name;
+      if (result.genericName.isNotEmpty) {
+        _compositionController.text = result.genericName;
+      }
       if (result.dosage.isNotEmpty) {
         _dosageController.text = result.dosage;
         _unitController.text = result.unit;
@@ -146,10 +166,32 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
       return;
     }
 
+    if (_endDate != null) {
+      final startOnly =
+          DateTime(_startDate.year, _startDate.month, _startDate.day);
+      final endOnly = DateTime(_endDate!.year, _endDate!.month, _endDate!.day);
+      if (!endOnly.isAfter(startOnly)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('End date must be after start date.')),
+        );
+        return;
+      }
+    }
+    if (_recurrence == RecurrenceType.weekly && _selectedDays.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select at least one weekday for a weekly schedule.'),
+        ),
+      );
+      return;
+    }
+
+    final intervalDays = int.tryParse(_intervalDaysController.text.trim()) ?? 2;
     final controller = context.read<MedicationController>();
     final med = Medication(
       id: widget.existing?.id ?? '',
       name: _nameController.text.trim(),
+      composition: _compositionController.text.trim(),
       dosage: _dosageController.text.trim(),
       unit: _unitController.text.trim(),
       form: _form,
@@ -158,10 +200,17 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
       stockCount: int.tryParse(_stockController.text.trim()) ?? 0,
       lowStockThreshold: int.tryParse(_thresholdController.text.trim()) ?? 7,
       scheduleTimes: _times,
-      daysOfWeek: _selectedDays..sort(),
+      daysOfWeek: _recurrence == RecurrenceType.weekly
+          ? ([..._selectedDays]..sort())
+          : const [],
       isActive: _isActive,
       notes: _notesController.text.trim(),
       createdAt: widget.existing?.createdAt ?? DateTime.now(),
+      mealRelation: _mealRelation,
+      recurrence: _recurrence,
+      intervalDays: intervalDays < 2 ? 2 : intervalDays,
+      startDate: _startDate,
+      endDate: _endDate,
     );
 
     if (_isEditing) {
@@ -287,6 +336,14 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
                 validator: (v) => (v == null || v.trim().isEmpty)
                     ? 'Please enter a medication name'
                     : null,
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _compositionController,
+                decoration: const InputDecoration(
+                  labelText: 'Composition (optional)',
+                  hintText: 'e.g., Telmisartan 40 mg + Chlorthalidone 12.5 mg',
+                ),
               ),
               const SizedBox(height: 14),
               Row(
@@ -426,61 +483,145 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
                 ],
               ),
               const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Text(
+                'MEAL RELATION',
+                style: AppTheme.hudLabelStyle(context, fontSize: 10.5),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Text(
-                    'ACTIVE DAYS',
-                    style: AppTheme.hudLabelStyle(context, fontSize: 10.5),
+                  for (final meal in MealRelation.values)
+                    ChoiceChip(
+                      label: Text(meal.label),
+                      selected: _mealRelation == meal,
+                      onSelected: (_) => setState(() => _mealRelation = meal),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'RECURRENCE',
+                style: AppTheme.hudLabelStyle(context, fontSize: 10.5),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final r in RecurrenceType.values)
+                    ChoiceChip(
+                      label: Text(r.label),
+                      selected: _recurrence == r,
+                      onSelected: (_) => setState(() {
+                        _recurrence = r;
+                        if (r == RecurrenceType.weekly &&
+                            _selectedDays.isEmpty) {
+                          _selectedDays = [DateTime.now().weekday];
+                        }
+                      }),
+                    ),
+                ],
+              ),
+              if (_recurrence == RecurrenceType.everyNDays) ...[
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _intervalDaysController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Repeat every N days (min 2)',
+                    hintText: 'e.g., 2 for alternate days',
                   ),
-                  TextButton(
-                    onPressed: () => setState(() => _selectedDays = []),
-                    child: Text(
-                      _selectedDays.isEmpty ? 'EVERY DAY' : 'SET EVERY DAY',
-                      style: AppTheme.hudLabelStyle(
-                        context,
-                        fontSize: 10.2,
-                        color: theme.colorScheme.primary,
+                ),
+              ],
+              if (_recurrence == RecurrenceType.weekly) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (final entry in dayLabels.entries)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: ChoiceChip(
+                            label: Center(
+                              child: Text(
+                                entry.value,
+                                style: AppTheme.monoStyle(context, fontSize: 11),
+                              ),
+                            ),
+                            padding: EdgeInsets.zero,
+                            showCheckmark: false,
+                            selected: _selectedDays.contains(entry.key),
+                            onSelected: (selected) {
+                              setState(() {
+                                if (selected) {
+                                  if (!_selectedDays.contains(entry.key)) {
+                                    _selectedDays.add(entry.key);
+                                  }
+                                } else if (_selectedDays.length > 1) {
+                                  _selectedDays.remove(entry.key);
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _startDate,
+                          firstDate: DateTime(2020),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) {
+                          setState(() => _startDate = picked);
+                        }
+                      },
+                      icon: const Icon(Icons.event_rounded, size: 17),
+                      label: Text(
+                        'START ${_startDate.year}-${_startDate.month.toString().padLeft(2, '0')}-${_startDate.day.toString().padLeft(2, '0')}',
+                        style: const TextStyle(fontSize: 11),
                       ),
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  for (final entry in dayLabels.entries)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: ChoiceChip(
-                          label: Center(
-                            child: Text(
-                              entry.value,
-                              style: AppTheme.monoStyle(context, fontSize: 11),
-                            ),
-                          ),
-                          padding: EdgeInsets.zero,
-                          showCheckmark: false,
-                          selected: _selectedDays.isEmpty ||
-                              _selectedDays.contains(entry.key),
-                          onSelected: (selected) {
-                            setState(() {
-                              if (_selectedDays.isEmpty) {
-                                _selectedDays = [1, 2, 3, 4, 5, 6, 7]
-                                  ..remove(entry.key);
-                              } else if (selected) {
-                                _selectedDays.add(entry.key);
-                                if (_selectedDays.length == 7) {
-                                  _selectedDays = [];
-                                }
-                              } else if (_selectedDays.length > 1) {
-                                _selectedDays.remove(entry.key);
-                              }
-                            });
-                          },
-                        ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _endDate ??
+                              _startDate.add(const Duration(days: 30)),
+                          firstDate: _startDate.add(const Duration(days: 1)),
+                          lastDate: DateTime(2100),
+                        );
+                        if (picked != null) {
+                          setState(() => _endDate = picked);
+                        }
+                      },
+                      icon: const Icon(Icons.event_busy_rounded, size: 17),
+                      label: Text(
+                        _endDate == null
+                            ? 'END (OPTIONAL)'
+                            : '${_endDate!.year}-${_endDate!.month.toString().padLeft(2, '0')}-${_endDate!.day.toString().padLeft(2, '0')}',
+                        style: const TextStyle(fontSize: 11),
                       ),
+                    ),
+                  ),
+                  if (_endDate != null)
+                    IconButton(
+                      tooltip: 'Clear end date',
+                      onPressed: () => setState(() => _endDate = null),
+                      icon: const Icon(Icons.close_rounded, size: 18),
                     ),
                 ],
               ),
@@ -490,6 +631,14 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
                 decoration: const InputDecoration(
                   labelText: 'Instructions',
                   hintText: 'e.g., Take with food, Before bedtime',
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _compositionController,
+                decoration: const InputDecoration(
+                  labelText: 'Composition (optional)',
+                  hintText: 'e.g., Telmisartan 40 mg + Chlorthalidone 12.5 mg',
                 ),
               ),
               const SizedBox(height: 14),
@@ -520,9 +669,10 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
               TextFormField(
                 controller: _notesController,
                 maxLines: 2,
+                maxLength: 280,
                 decoration: const InputDecoration(
-                  labelText: 'Notes (optional)',
-                  hintText: 'Doctor instructions, refill pharmacy, etc.',
+                  labelText: 'Notes (optional, max 280 chars)',
+                  hintText: 'Doctor instructions, refill notes, etc.',
                 ),
               ),
             ],

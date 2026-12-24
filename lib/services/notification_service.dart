@@ -4,6 +4,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../models/medication.dart';
+import '../models/schedule.dart';
 
 class AlarmPermissionStatus {
   const AlarmPermissionStatus({
@@ -403,6 +404,33 @@ class NotificationService {
     return null;
   }
 
+  /// Formats a privacy-safe reminder body including the meal relation flag,
+  /// e.g. `"Take Telma CT 40 (40 mg) after food."`.
+  String _buildReminderBody(Medication medication) {
+    final base = medication.mealRelation.formatReminderBody(
+      medication.name,
+      dosageLabel: medication.dosageLabel,
+    );
+    if (medication.instructions.isNotEmpty) {
+      return '$base ${medication.instructions}';
+    }
+    return base;
+  }
+
+  /// Caregiver missed-dose alert body: sends NO medication name unless the
+  /// owner explicitly opted into name inclusion.
+  static String buildCaregiverMissedAlertBody({
+    required bool includeMedicationName,
+    String? medicationName,
+  }) {
+    if (includeMedicationName &&
+        medicationName != null &&
+        medicationName.trim().isNotEmpty) {
+      return 'A scheduled dose ($medicationName) was missed.';
+    }
+    return 'A scheduled dose was missed.';
+  }
+
   void _scheduleWebTimers(Medication medication) {
     _cancelWebTimers(medication.id);
     if (!medication.isActive) return;
@@ -415,9 +443,8 @@ class NotificationService {
       final timer = Timer(delay, () {
         showImmediateNotification(
           id: _notificationId(medication.id, time),
-          title: 'Time for ${medication.name}',
-          body: '${medication.dosageLabel}'
-              '${medication.instructions.isNotEmpty ? ' • ${medication.instructions}' : ''}',
+          title: 'Medication Reminder',
+          body: _buildReminderBody(medication),
           payload: medication.id,
         );
         _scheduleWebTimers(medication);
@@ -467,37 +494,43 @@ class NotificationService {
 
     try {
       final scheduleMode = await _androidScheduleMode();
+      final body = _buildReminderBody(medication);
       for (final time in medication.scheduleTimes) {
-        if (medication.daysOfWeek.isEmpty ||
-            medication.daysOfWeek.length == 7) {
+        if (medication.recurrence == RecurrenceType.daily ||
+            (medication.recurrence == RecurrenceType.weekly &&
+                (medication.daysOfWeek.isEmpty ||
+                    medication.daysOfWeek.length == 7))) {
           final scheduled = nextAlarmDateTime(time: time);
-          debugPrint(
-            'Scheduling daily alarm for ${medication.name} at $scheduled '
-            '(tz=${tz.local.name}, mode=$scheduleMode)',
-          );
+          // Privacy: never log medication names or scheduled times.
           await _plugin.zonedSchedule(
             id: _notificationId(medication.id, time),
-            title: 'Time for ${medication.name}',
-            body: '${medication.dosageLabel}'
-                '${medication.instructions.isNotEmpty ? ' • ${medication.instructions}' : ''}',
+            title: 'Medication Reminder',
+            body: body,
             scheduledDate: scheduled,
             notificationDetails: _alarmDetails(insistent: true),
             androidScheduleMode: scheduleMode,
             matchDateTimeComponents: DateTimeComponents.time,
             payload: medication.id,
           );
+        } else if (medication.recurrence == RecurrenceType.everyNDays) {
+          // Schedule next occurrence; subsequent occurrences refresh on app open.
+          final scheduled = nextAlarmDateTime(time: time);
+          await _plugin.zonedSchedule(
+            id: _notificationId(medication.id, time),
+            title: 'Medication Reminder',
+            body: body,
+            scheduledDate: scheduled,
+            notificationDetails: _alarmDetails(insistent: true),
+            androidScheduleMode: scheduleMode,
+            payload: medication.id,
+          );
         } else {
           for (final weekday in medication.daysOfWeek) {
             final scheduled = nextAlarmDateTime(time: time, weekday: weekday);
-            debugPrint(
-              'Scheduling weekly alarm for ${medication.name} at $scheduled '
-              '(weekday=$weekday, tz=${tz.local.name}, mode=$scheduleMode)',
-            );
             await _plugin.zonedSchedule(
               id: _notificationId(medication.id, time, weekday: weekday),
-              title: 'Time for ${medication.name}',
-              body: '${medication.dosageLabel}'
-                  '${medication.instructions.isNotEmpty ? ' • ${medication.instructions}' : ''}',
+              title: 'Medication Reminder',
+              body: body,
               scheduledDate: scheduled,
               notificationDetails: _alarmDetails(insistent: true),
               androidScheduleMode: scheduleMode,
@@ -507,8 +540,8 @@ class NotificationService {
           }
         }
       }
-    } catch (e) {
-      debugPrint('Failed to schedule alarm for ${medication.name}: $e');
+    } catch (_) {
+      debugPrint('Failed to schedule medication alarm.');
     }
   }
 
@@ -524,8 +557,8 @@ class NotificationService {
           );
         }
       }
-    } catch (e) {
-      debugPrint('Failed to cancel alarm for ${medication.name}: $e');
+    } catch (_) {
+      debugPrint('Failed to cancel medication alarm.');
     }
   }
 
@@ -538,9 +571,8 @@ class NotificationService {
             .hashCode
             .abs() %
         2147483647;
-    final title = 'Snoozed Alarm: ${medication.name}';
-    final body = '${medication.dosageLabel}'
-        '${medication.instructions.isNotEmpty ? ' • ${medication.instructions}' : ''}';
+    final title = 'Snoozed Reminder';
+    final body = _buildReminderBody(medication);
 
     if (kIsWeb) {
       final delay = snoozeUntil.difference(DateTime.now());
@@ -569,8 +601,8 @@ class NotificationService {
         androidScheduleMode: scheduleMode,
         payload: medication.id,
       );
-    } catch (e) {
-      debugPrint('Failed to schedule snooze alarm for ${medication.name}: $e');
+    } catch (_) {
+      debugPrint('Failed to schedule snooze alarm.');
     }
   }
 }

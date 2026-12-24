@@ -1,5 +1,9 @@
+import '../models/audit_event.dart';
+import '../models/dose_event.dart';
 import '../models/dose_log.dart';
 import '../models/medication.dart';
+import '../models/schedule.dart';
+import '../models/share_grant.dart';
 import '../services/storage_service.dart';
 import 'medication_repository.dart';
 
@@ -41,6 +45,49 @@ class LocalMedicationRepository implements MedicationRepository {
   @override
   Future<void> saveDoseLogs(Map<String, DoseLog> logs) =>
       _storage.saveDoseLogs(logs);
+
+  @override
+  Future<List<Schedule>> loadSchedules() => _storage.loadSchedules();
+
+  @override
+  Future<void> saveSchedules(List<Schedule> schedules) =>
+      _storage.saveSchedules(schedules);
+
+  @override
+  Future<List<DoseEvent>> loadDoseEvents() => _storage.loadDoseEvents();
+
+  @override
+  Future<void> saveDoseEvents(List<DoseEvent> events) =>
+      _storage.saveDoseEvents(events);
+
+  @override
+  Future<List<AuditEvent>> loadAuditEvents() => _storage.loadAuditEvents();
+
+  @override
+  Future<void> saveAuditEvents(List<AuditEvent> events) =>
+      _storage.saveAuditEvents(events);
+
+  @override
+  Future<List<ShareGrant>> loadShareGrants() => _storage.loadShareGrants();
+
+  @override
+  Future<void> saveShareGrants(List<ShareGrant> grants) =>
+      _storage.saveShareGrants(grants);
+
+  @override
+  Future<List<ConsentRecord>> loadConsentRecords() =>
+      _storage.loadConsentRecords();
+
+  @override
+  Future<void> saveConsentRecords(List<ConsentRecord> records) =>
+      _storage.saveConsentRecords(records);
+
+  @override
+  Future<void> purgeCaregiverCache() => _storage.purgeCaregiverCache();
+
+  @override
+  Future<void> runMigrationsIfNeeded({required String defaultTimezone}) =>
+      _storage.runMigrationsIfNeeded(defaultTimezone: defaultTimezone);
 
   @override
   Future<StorageInspection> inspectRecords() => _storage.inspectRecords();

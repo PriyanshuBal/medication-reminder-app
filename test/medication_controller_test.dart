@@ -126,7 +126,7 @@ void main() {
       expect(inspectionBefore.doseLogCount, greaterThan(0));
 
       final backupJson = await controller.exportBackup();
-      expect(backupJson, contains('"schemaVersion": 1'));
+      expect(backupJson, contains('"schemaVersion": 2'));
 
       // Reset prefs to simulate restoring onto a device that already has 1 user med.
       SharedPreferences.setMockInitialValues({});

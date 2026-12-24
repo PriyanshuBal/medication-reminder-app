@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/dose_log.dart';
+import '../models/schedule.dart';
 import '../theme/app_theme.dart';
 import 'hud_components.dart';
 import 'medication_icon.dart';
@@ -159,6 +160,32 @@ class DoseCard extends StatelessWidget {
                                       ),
                                     ],
                                   ),
+                                  if (med.mealRelation != MealRelation.none)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.secondary
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: theme.colorScheme.secondary
+                                              .withValues(alpha: 0.35),
+                                          width: 0.7,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        med.mealRelation.label.toUpperCase(),
+                                        style: AppTheme.hudLabelStyle(
+                                          context,
+                                          fontSize: 8.6,
+                                          color: theme.colorScheme.secondary,
+                                          letterSpacing: 0.8,
+                                        ),
+                                      ),
+                                    ),
                                   if (med.isLowStock)
                                     Row(
                                       mainAxisSize: MainAxisSize.min,

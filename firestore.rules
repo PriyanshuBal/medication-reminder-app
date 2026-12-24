@@ -4,7 +4,7 @@ rules_version = '2';
 // Assumed Data Model
 // ===============================================================
 //
-// This security rules file assumes the following per-user data structures:
+// This security rules file assumes the following data structures:
 //
 // Document: users/{uid}
 // Document ID: Firebase Auth UID of the owning user
@@ -56,6 +56,69 @@ rules_version = '2';
 //   - doseLogCount: int (required, 0..200000)
 //   - createdAt: timestamp | ISO-8601 string (optional, immutable on update)
 //
+// Subcollection: users/{uid}/audit_events/{eventId}
+// Document ID: Audit event ID (must match `id` field)
+// Fields (privacy-safe; NO medication names or health content):
+//   - id: string (required, == eventId, 1..128 chars)
+//   - action: string (required, 1..64 chars)
+//   - timestamp_utc: timestamp | ISO-8601 string (required)
+//   - range_key: null | string (optional, 0..64 chars)
+// Immutable append-only log (update/delete denied).
+//
+// Subcollection: users/{uid}/schedules/{scheduleId}
+// Document ID: Schedule ID (must match `id` field)
+// Fields:
+//   - id: string (required, == scheduleId, 1..128 chars, immutable on update)
+//   - medication_id: string (required, 1..128 chars)
+//   - start_date: YYYY-MM-DD | timestamp | ISO-8601 string (required)
+//   - end_date: null | YYYY-MM-DD | timestamp | ISO-8601 string (optional)
+//   - timezone: string (required, 1..64 chars)
+//   - recurrence: string (required, 'daily' | 'every_n_days' | 'weekly')
+//   - interval_days: int (required, 1..365; >= 2 when recurrence == 'every_n_days')
+//   - days_of_week: list (required, size <= 7; size >= 1 when recurrence == 'weekly')
+//   - times: list (required, size 1..24) - Local wall-clock HH:mm entries
+//   - meal_relation: string (required, 'none' | 'before_food' | 'with_food' | 'after_food')
+//   - notes: null | string (optional, 0..280 chars)
+//   - is_active: bool (required)
+//
+// Subcollection: users/{uid}/dose_events/{eventId}
+// Document ID: Dose event ID (must match `id` field)
+// Fields:
+//   - id: string (required, == eventId, 1..200 chars, immutable on update)
+//   - schedule_id: string (required, 1..128 chars)
+//   - scheduled_at: timestamp | ISO-8601 string (required)
+//   - status: string (required, 'pending' | 'taken' | 'skipped' | 'missed')
+//   - actioned_at: null | timestamp | ISO-8601 string (optional)
+//
+// Collection: share_grants/{grantId}
+// Document ID: Grant ID (must match `id` field).
+//   NOTE: For caregiver cross-user rule lookups on `users/{uid}/schedules`,
+//   the deterministic document ID convention `{ownerId}_{caregiverId}` is used
+//   by `hasActiveGrantWithScope()`.
+// Fields:
+//   - id: string (required, == grantId, 1..128 chars, immutable on update)
+//   - owner_id: string (required, 1..128 chars, immutable on update)
+//   - caregiver_id: null | string (optional, 1..128 chars)
+//   - caregiver_contact_hash: string (required, 64-char SHA-256 hex, immutable on update)
+//   - scope: string (required, 'view_schedule' | 'view_adherence' | 'receive_missed_alerts')
+//   - status: string (required, 'invited' | 'active' | 'revoked' | 'expired')
+//   - created_at: timestamp | ISO-8601 string (required, immutable on update)
+//   - accepted_at: null | timestamp | ISO-8601 string (optional)
+//   - revoked_at: null | timestamp | ISO-8601 string (optional)
+//   - expires_at: null | timestamp | ISO-8601 string (optional)
+//   - invite_token_hash: null | string (optional, 1..128 chars)
+//   - include_med_name_in_alerts: bool (required)
+//
+// Collection: consent_records/{recordId}
+// Document ID: Consent record ID (must match `id` field)
+// Fields:
+//   - id: string (required, == recordId, 1..128 chars)
+//   - share_grant_id: string (required, 1..128 chars)
+//   - action: string (required, 'granted' | 'revoked' | 'scope_changed')
+//   - actor_id: string (required, == request.auth.uid on create, 1..128 chars)
+//   - timestamp: timestamp | ISO-8601 string (required)
+// Strictly immutable append-only audit trail (update/delete denied).
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -99,18 +162,36 @@ service cloud.firestore {
       return value is string && value.size() >= minLen && value.size() <= maxLen;
     }
 
+    function isValidNullableString(value, minLen, maxLen) {
+      return value == null || isValidString(value, minLen, maxLen);
+    }
+
+    function isValidSha256Hex(value) {
+      return value is string &&
+        value.size() == 64 &&
+        value.matches("^[a-fA-F0-9]{64}$");
+    }
+
     function isValidEmail(email) {
       return email is string &&
         email.size() <= 254 &&
         email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
     }
 
-    // Accepts logical Firestore timestamps or ISO-8601 date strings (e.g., Dart's DateTime.toIso8601String()).
+    // Accepts logical Firestore timestamps or ISO-8601 date-time strings
+    // (e.g., Dart's DateTime.toIso8601String()).
     // Note: String regex validates format only, not calendar validity.
     function isValidDateString(dateStr) {
       return dateStr is string &&
         dateStr.size() <= 64 &&
         dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    // Accepts YYYY-MM-DD calendar date strings in addition to ISO-8601 date-times.
+    function isValidCalendarDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() == 10 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
     }
 
     function isValidDateOrTimestamp(value) {
@@ -121,12 +202,62 @@ service cloud.firestore {
       return value == null || isValidDateOrTimestamp(value);
     }
 
+    function isValidCalendarDateOrTimestamp(value) {
+      return value is timestamp ||
+        isValidCalendarDateString(value) ||
+        isValidDateString(value);
+    }
+
+    function isValidNullableCalendarDateOrTimestamp(value) {
+      return value == null || isValidCalendarDateOrTimestamp(value);
+    }
+
     function isValidList(value, maxSize) {
       return value is list && value.size() <= maxSize;
     }
 
     function isValidIntInRange(value, minVal, maxVal) {
       return value is int && value >= minVal && value <= maxVal;
+    }
+
+    // Checks whether the requester is the owner or assigned caregiver on a
+    // share_grants document (uses current persisted state for reads).
+    function isGrantParticipant(grantId) {
+      let grantPath = /databases/$(database)/documents/share_grants/$(grantId);
+      return isAuthenticated() &&
+        isValidString(grantId, 1, 128) &&
+        exists(grantPath) &&
+        (get(grantPath).data.owner_id == request.auth.uid ||
+         get(grantPath).data.caregiver_id == request.auth.uid);
+    }
+
+    // Checks post-write state so batched creation of a share_grant together
+    // with its initial consent_record succeeds atomically.
+    function isGrantParticipantAfter(grantId) {
+      let grantPath = /databases/$(database)/documents/share_grants/$(grantId);
+      return isAuthenticated() &&
+        isValidString(grantId, 1, 128) &&
+        existsAfter(grantPath) &&
+        (getAfter(grantPath).data.owner_id == request.auth.uid ||
+         getAfter(grantPath).data.caregiver_id == request.auth.uid);
+    }
+
+    // Verifies an active, non-expired caregiver grant with the required scope
+    // using the deterministic grant document ID `{ownerUid}_{caregiverUid}`.
+    // Note: Firestore rules cannot perform collection queries inside rules;
+    // clients issuing cross-user caregiver reads must use the deterministic ID.
+    function hasActiveGrantWithScope(ownerUid, requiredScope) {
+      let grantPath = /databases/$(database)/documents/share_grants/$(ownerUid + '_' + request.auth.uid);
+      return isAuthenticated() &&
+        exists(grantPath) &&
+        get(grantPath).data.owner_id == ownerUid &&
+        get(grantPath).data.caregiver_id == request.auth.uid &&
+        get(grantPath).data.status == 'active' &&
+        get(grantPath).data.scope == requiredScope &&
+        (!('expires_at' in get(grantPath).data) ||
+         get(grantPath).data.expires_at == null ||
+         !(get(grantPath).data.expires_at is timestamp) ||
+         get(grantPath).data.expires_at > request.time);
     }
 
     // ===============================================================
@@ -273,6 +404,169 @@ service cloud.firestore {
         (!('createdAt' in data) || isValidDateOrTimestamp(data.createdAt));
     }
 
+    function isValidAuditEvent(data, eventId) {
+      let allowedKeys = ['id', 'action', 'timestamp_utc', 'range_key'];
+      let requiredKeys = ['id', 'action', 'timestamp_utc'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == eventId &&
+        isValidString(data.action, 1, 64) &&
+        isValidDateOrTimestamp(data.timestamp_utc) &&
+        (!('range_key' in data) || isValidNullableString(data.range_key, 0, 64));
+    }
+
+    function isValidSchedule(data, scheduleId) {
+      let allowedKeys = [
+        'id',
+        'medication_id',
+        'start_date',
+        'end_date',
+        'timezone',
+        'recurrence',
+        'interval_days',
+        'days_of_week',
+        'times',
+        'meal_relation',
+        'notes',
+        'is_active'
+      ];
+      let requiredKeys = [
+        'id',
+        'medication_id',
+        'start_date',
+        'timezone',
+        'recurrence',
+        'interval_days',
+        'days_of_week',
+        'times',
+        'meal_relation',
+        'is_active'
+      ];
+      let allowedRecurrences = ['daily', 'every_n_days', 'weekly'];
+      let allowedMealRelations = ['none', 'before_food', 'with_food', 'after_food'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == scheduleId &&
+        isValidString(data.medication_id, 1, 128) &&
+        isValidCalendarDateOrTimestamp(data.start_date) &&
+        (!('end_date' in data) || isValidNullableCalendarDateOrTimestamp(data.end_date)) &&
+        isValidString(data.timezone, 1, 64) &&
+        data.recurrence is string && data.recurrence in allowedRecurrences &&
+        isValidIntInRange(data.interval_days, 1, 365) &&
+        (data.recurrence != 'every_n_days' || data.interval_days >= 2) &&
+        isValidList(data.days_of_week, 7) &&
+        (data.recurrence != 'weekly' || data.days_of_week.size() >= 1) &&
+        data.times is list && data.times.size() >= 1 && data.times.size() <= 24 &&
+        data.meal_relation is string && data.meal_relation in allowedMealRelations &&
+        (!('notes' in data) || isValidNullableString(data.notes, 0, 280)) &&
+        data.is_active is bool;
+    }
+
+    function isValidDoseEvent(data, eventId) {
+      let allowedKeys = [
+        'id',
+        'schedule_id',
+        'scheduled_at',
+        'status',
+        'actioned_at'
+      ];
+      let requiredKeys = [
+        'id',
+        'schedule_id',
+        'scheduled_at',
+        'status'
+      ];
+      let allowedStatuses = ['pending', 'taken', 'skipped', 'missed'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.id, 1, 200) &&
+        data.id == eventId &&
+        isValidString(data.schedule_id, 1, 128) &&
+        isValidDateOrTimestamp(data.scheduled_at) &&
+        data.status is string && data.status in allowedStatuses &&
+        (!('actioned_at' in data) || isValidNullableDateOrTimestamp(data.actioned_at));
+    }
+
+    function isValidShareGrant(data, grantId) {
+      let allowedKeys = [
+        'id',
+        'owner_id',
+        'caregiver_id',
+        'caregiver_contact_hash',
+        'scope',
+        'status',
+        'created_at',
+        'accepted_at',
+        'revoked_at',
+        'expires_at',
+        'invite_token_hash',
+        'include_med_name_in_alerts'
+      ];
+      let requiredKeys = [
+        'id',
+        'owner_id',
+        'caregiver_contact_hash',
+        'scope',
+        'status',
+        'created_at',
+        'include_med_name_in_alerts'
+      ];
+      let allowedScopes = [
+        'view_schedule',
+        'view_adherence',
+        'receive_missed_alerts'
+      ];
+      let allowedStatuses = ['invited', 'active', 'revoked', 'expired'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == grantId &&
+        isValidString(data.owner_id, 1, 128) &&
+        (!('caregiver_id' in data) || isValidNullableString(data.caregiver_id, 1, 128)) &&
+        isValidSha256Hex(data.caregiver_contact_hash) &&
+        data.scope is string && data.scope in allowedScopes &&
+        data.status is string && data.status in allowedStatuses &&
+        isValidDateOrTimestamp(data.created_at) &&
+        (!('accepted_at' in data) || isValidNullableDateOrTimestamp(data.accepted_at)) &&
+        (!('revoked_at' in data) || isValidNullableDateOrTimestamp(data.revoked_at)) &&
+        (!('expires_at' in data) || isValidNullableDateOrTimestamp(data.expires_at)) &&
+        (!('invite_token_hash' in data) || isValidNullableString(data.invite_token_hash, 1, 128)) &&
+        data.include_med_name_in_alerts is bool;
+    }
+
+    function isValidConsentRecord(data, recordId) {
+      let allowedKeys = [
+        'id',
+        'share_grant_id',
+        'action',
+        'actor_id',
+        'timestamp'
+      ];
+      let requiredKeys = [
+        'id',
+        'share_grant_id',
+        'action',
+        'actor_id',
+        'timestamp'
+      ];
+      let allowedActions = ['granted', 'revoked', 'scope_changed'];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == recordId &&
+        isValidString(data.share_grant_id, 1, 128) &&
+        data.action is string && data.action in allowedActions &&
+        isValidString(data.actor_id, 1, 128) &&
+        isValidDateOrTimestamp(data.timestamp);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -321,6 +615,103 @@ service cloud.firestore {
           isValidBackup(request.resource.data);
         allow delete: if isOwner(uid);
       }
+
+      // Privacy-safe audit events (owner-only append-only log)
+      match /audit_events/{eventId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidAuditEvent(request.resource.data, eventId);
+        allow update, delete: if false;
+      }
+
+      // Medication schedules (owner full access; active caregiver with view_schedule can read)
+      match /schedules/{scheduleId} {
+        allow read: if isOwner(uid) || hasActiveGrantWithScope(uid, 'view_schedule');
+        allow create: if isOwner(uid) &&
+          isValidSchedule(request.resource.data, scheduleId);
+        allow update: if isOwner(uid) &&
+          areImmutableFieldsUnchanged(['id']) &&
+          isValidSchedule(request.resource.data, scheduleId);
+        allow delete: if isOwner(uid);
+      }
+
+      // Generated dose events (owner full access; extend with hasActiveGrantWithScope if needed)
+      match /dose_events/{eventId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) &&
+          isValidDoseEvent(request.resource.data, eventId);
+        allow update: if isOwner(uid) &&
+          areImmutableFieldsUnchanged(['id']) &&
+          isValidDoseEvent(request.resource.data, eventId);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Explicit-consent caregiver share grants (top-level for owner + caregiver queries)
+    match /share_grants/{grantId} {
+      allow read: if isAuthenticated() &&
+        (resource.data.owner_id == request.auth.uid ||
+         resource.data.caregiver_id == request.auth.uid);
+
+      allow create: if isAuthenticated() &&
+        isValidShareGrant(request.resource.data, grantId) &&
+        request.resource.data.owner_id == request.auth.uid &&
+        request.resource.data.status == 'invited' &&
+        (!('caregiver_id' in request.resource.data) || request.resource.data.caregiver_id == null) &&
+        (!('accepted_at' in request.resource.data) || request.resource.data.accepted_at == null) &&
+        (!('revoked_at' in request.resource.data) || request.resource.data.revoked_at == null);
+
+      allow update: if isAuthenticated() &&
+        isValidShareGrant(request.resource.data, grantId) &&
+        areImmutableFieldsUnchanged(['id', 'owner_id', 'caregiver_contact_hash', 'created_at']) &&
+        (
+          // Owner can update scope, alert preference, invite token hash, or revoke/expire.
+          // Owner cannot un-revoke a revoked grant or self-activate an invite.
+          (resource.data.owner_id == request.auth.uid &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'scope',
+             'status',
+             'revoked_at',
+             'expires_at',
+             'invite_token_hash',
+             'include_med_name_in_alerts'
+           ]) &&
+           (resource.data.status != 'revoked' || request.resource.data.status == 'revoked') &&
+           (request.resource.data.status == resource.data.status ||
+            request.resource.data.status in ['revoked', 'expired'])) ||
+          // Assigned/accepting caregiver can only transition invited -> active once,
+          // claiming caregiver_id == request.auth.uid and setting accepted_at while not expired.
+          (resource.data.owner_id != request.auth.uid &&
+           resource.data.status == 'invited' &&
+           (!('caregiver_id' in resource.data) || resource.data.caregiver_id == null) &&
+           (!('expires_at' in resource.data) ||
+            resource.data.expires_at == null ||
+            !(resource.data.expires_at is timestamp) ||
+            resource.data.expires_at > request.time) &&
+           request.resource.data.status == 'active' &&
+           request.resource.data.caregiver_id == request.auth.uid &&
+           ('accepted_at' in request.resource.data && request.resource.data.accepted_at != null) &&
+           (!('invite_token_hash' in request.resource.data) || request.resource.data.invite_token_hash == null) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'status',
+             'caregiver_id',
+             'accepted_at',
+             'invite_token_hash'
+           ]))
+        );
+
+      allow delete: if isAuthenticated() &&
+        resource.data.owner_id == request.auth.uid;
+    }
+
+    // Strictly immutable append-only consent audit trail
+    match /consent_records/{recordId} {
+      allow read: if isGrantParticipant(resource.data.share_grant_id);
+      allow create: if isAuthenticated() &&
+        isValidConsentRecord(request.resource.data, recordId) &&
+        request.resource.data.actor_id == request.auth.uid &&
+        isGrantParticipantAfter(request.resource.data.share_grant_id);
+      allow update, delete: if false;
     }
 
     // Default deny everything else

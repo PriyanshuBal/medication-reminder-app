@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'schedule.dart';
 
 enum MedicationForm {
   tablet('Tablet', 'tablet'),
@@ -86,6 +87,13 @@ class Medication {
     required this.isActive,
     required this.notes,
     required this.createdAt,
+    this.composition = '',
+    this.ownerId,
+    this.mealRelation = MealRelation.none,
+    this.recurrence = RecurrenceType.daily,
+    this.intervalDays = 2,
+    this.startDate,
+    this.endDate,
   });
 
   final String id;
@@ -105,6 +113,18 @@ class Medication {
   final String notes;
   final DateTime createdAt;
 
+  /// Feature 1 extended fields (backwards-compatible defaults for v1 records).
+  final String composition;
+  final String? ownerId;
+  final MealRelation mealRelation;
+  final RecurrenceType recurrence;
+  final int intervalDays;
+  final DateTime? startDate;
+  final DateTime? endDate;
+
+  String get brandName => name;
+  String get strength => dosageLabel;
+
   Color get color => Color(colorValue);
 
   String get dosageLabel => '$dosage $unit'.trim();
@@ -112,6 +132,9 @@ class Medication {
   bool get isLowStock => stockCount <= lowStockThreshold;
 
   String get scheduleSummary {
+    if (recurrence == RecurrenceType.everyNDays) {
+      return 'Every $intervalDays days';
+    }
     if (daysOfWeek.isEmpty || daysOfWeek.length == 7) {
       return 'Every day';
     }
@@ -131,8 +154,21 @@ class Medication {
   bool isScheduledOn(DateTime date) {
     if (!isActive) return false;
     final dateOnly = DateTime(date.year, date.month, date.day);
-    final createdOnly = DateTime(createdAt.year, createdAt.month, createdAt.day);
-    if (dateOnly.isBefore(createdOnly)) return false;
+    final effectiveStart = startDate ?? createdAt;
+    final startOnly = DateTime(
+      effectiveStart.year,
+      effectiveStart.month,
+      effectiveStart.day,
+    );
+    if (dateOnly.isBefore(startOnly)) return false;
+    if (endDate != null) {
+      final endOnly = DateTime(endDate!.year, endDate!.month, endDate!.day);
+      if (dateOnly.isAfter(endOnly)) return false;
+    }
+    if (recurrence == RecurrenceType.everyNDays) {
+      final safeInterval = intervalDays < 2 ? 2 : intervalDays;
+      return dateOnly.difference(startOnly).inDays % safeInterval == 0;
+    }
     if (daysOfWeek.isEmpty) return true;
     return daysOfWeek.contains(date.weekday);
   }
@@ -152,6 +188,14 @@ class Medication {
     bool? isActive,
     String? notes,
     DateTime? createdAt,
+    String? composition,
+    String? ownerId,
+    MealRelation? mealRelation,
+    RecurrenceType? recurrence,
+    int? intervalDays,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool clearEndDate = false,
   }) {
     return Medication(
       id: id ?? this.id,
@@ -168,6 +212,13 @@ class Medication {
       isActive: isActive ?? this.isActive,
       notes: notes ?? this.notes,
       createdAt: createdAt ?? this.createdAt,
+      composition: composition ?? this.composition,
+      ownerId: ownerId ?? this.ownerId,
+      mealRelation: mealRelation ?? this.mealRelation,
+      recurrence: recurrence ?? this.recurrence,
+      intervalDays: intervalDays ?? this.intervalDays,
+      startDate: startDate ?? this.startDate,
+      endDate: clearEndDate ? null : (endDate ?? this.endDate),
     );
   }
 
@@ -187,12 +238,21 @@ class Medication {
       'isActive': isActive,
       'notes': notes,
       'createdAt': createdAt.toIso8601String(),
+      'composition': composition,
+      'ownerId': ownerId,
+      'mealRelation': mealRelation.key,
+      'recurrence': recurrence.key,
+      'intervalDays': intervalDays,
+      'startDate': startDate?.toIso8601String(),
+      'endDate': endDate?.toIso8601String(),
     };
   }
 
   factory Medication.fromJson(Map<String, dynamic> json) {
     final timesRaw = json['scheduleTimes'] as List<dynamic>? ?? const [];
     final daysRaw = json['daysOfWeek'] as List<dynamic>? ?? const [];
+    final days = daysRaw.map((e) => e as int).toList();
+    final recurrenceRaw = json['recurrence'] as String?;
     return Medication(
       id: json['id'] as String? ?? '',
       name: json['name'] as String? ?? 'Unnamed',
@@ -207,11 +267,26 @@ class Medication {
           .map((e) => DoseTime.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList()
         ..sort((a, b) => a.totalMinutes.compareTo(b.totalMinutes)),
-      daysOfWeek: daysRaw.map((e) => e as int).toList(),
+      daysOfWeek: days,
       isActive: json['isActive'] as bool? ?? true,
       notes: json['notes'] as String? ?? '',
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
+      composition: json['composition'] as String? ?? '',
+      ownerId: json['ownerId'] as String?,
+      mealRelation: MealRelation.fromKey(json['mealRelation'] as String?),
+      recurrence: recurrenceRaw != null
+          ? RecurrenceType.fromKey(recurrenceRaw)
+          : (days.isNotEmpty && days.length < 7
+              ? RecurrenceType.weekly
+              : RecurrenceType.daily),
+      intervalDays: json['intervalDays'] as int? ?? 2,
+      startDate: json['startDate'] != null
+          ? DateTime.tryParse(json['startDate'] as String)
+          : null,
+      endDate: json['endDate'] != null
+          ? DateTime.tryParse(json['endDate'] as String)
+          : null,
     );
   }
 }

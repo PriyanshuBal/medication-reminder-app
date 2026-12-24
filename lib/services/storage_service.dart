@@ -1,7 +1,11 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/audit_event.dart';
+import '../models/dose_event.dart';
 import '../models/dose_log.dart';
 import '../models/medication.dart';
+import '../models/schedule.dart';
+import '../models/share_grant.dart';
 
 /// Read-only inspection summary of currently persisted records.
 class StorageInspection {
@@ -21,10 +25,16 @@ class StorageInspection {
 }
 
 class StorageService {
-  static const int currentSchemaVersion = 1;
+  static const int currentSchemaVersion = 2;
 
   static const String _medicationsKey = 'medications_v1';
   static const String _doseLogsKey = 'dose_logs_v1';
+  static const String _schedulesKey = 'schedules_v2';
+  static const String _doseEventsKey = 'dose_events_v2';
+  static const String _auditEventsKey = 'audit_events_v2';
+  static const String _shareGrantsKey = 'share_grants_v2';
+  static const String _consentRecordsKey = 'consent_records_v2';
+  static const String _caregiverCacheKey = 'caregiver_cache_v2';
   static const String _initializedKey = 'has_initialized_v1';
   static const String _themeModeKey = 'theme_mode_v1';
   static const String _guestModeKey = 'has_chosen_guest_v1';
@@ -96,6 +106,136 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(logs.values.map((l) => l.toJson()).toList());
     await prefs.setString(_doseLogsKey, encoded);
+  }
+
+  Future<List<Schedule>> loadSchedules() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_schedulesKey);
+    if (raw == null || raw.isEmpty) return [];
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded
+        .map((e) => Schedule.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<void> saveSchedules(List<Schedule> schedules) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(schedules.map((s) => s.toJson()).toList());
+    await prefs.setString(_schedulesKey, encoded);
+  }
+
+  Future<List<DoseEvent>> loadDoseEvents() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_doseEventsKey);
+    if (raw == null || raw.isEmpty) return [];
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded
+        .map((e) => DoseEvent.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<void> saveDoseEvents(List<DoseEvent> events) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(events.map((e) => e.toJson()).toList());
+    await prefs.setString(_doseEventsKey, encoded);
+  }
+
+  Future<List<AuditEvent>> loadAuditEvents() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_auditEventsKey);
+    if (raw == null || raw.isEmpty) return [];
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded
+        .map((e) => AuditEvent.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<void> saveAuditEvents(List<AuditEvent> events) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(events.map((e) => e.toJson()).toList());
+    await prefs.setString(_auditEventsKey, encoded);
+  }
+
+  Future<List<ShareGrant>> loadShareGrants() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_shareGrantsKey);
+    if (raw == null || raw.isEmpty) return [];
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded
+        .map((e) => ShareGrant.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<void> saveShareGrants(List<ShareGrant> grants) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(grants.map((g) => g.toJson()).toList());
+    await prefs.setString(_shareGrantsKey, encoded);
+  }
+
+  Future<List<ConsentRecord>> loadConsentRecords() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_consentRecordsKey);
+    if (raw == null || raw.isEmpty) return [];
+    final decoded = jsonDecode(raw) as List<dynamic>;
+    return decoded
+        .map(
+          (e) => ConsentRecord.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+  }
+
+  Future<void> saveConsentRecords(List<ConsentRecord> records) async {
+    final prefs = await SharedPreferences.getInstance();
+    final encoded = jsonEncode(records.map((r) => r.toJson()).toList());
+    await prefs.setString(_consentRecordsKey, encoded);
+  }
+
+  /// Purges cached shared medication data on revocation or next sync.
+  Future<void> purgeCaregiverCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_caregiverCacheKey);
+  }
+
+  /// Non-destructive schema migration v1 → v2.
+  /// Captures a safety backup before writing migrated `schedules_v2` records,
+  /// leaving all existing v1 medications and dose logs intact.
+  Future<void> runMigrationsIfNeeded({required String defaultTimezone}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final current = prefs.getInt(_schemaVersionKey) ?? 1;
+    if (current >= currentSchemaVersion) return;
+
+    final existingMeds = await loadMedications();
+    if (existingMeds.isNotEmpty) {
+      await createSafetyBackup();
+      final existingSchedules = await loadSchedules();
+      final existingByMed = {for (final s in existingSchedules) s.medicationId: s};
+      for (final med in existingMeds) {
+        if (existingByMed.containsKey(med.id) || med.scheduleTimes.isEmpty) {
+          continue;
+        }
+        existingSchedules.add(
+          Schedule(
+            id: 'sched_${med.id}',
+            medicationId: med.id,
+            startDate: med.startDate ?? med.createdAt,
+            endDate: med.endDate,
+            timezone: defaultTimezone,
+            recurrence: med.recurrence,
+            intervalDays: med.intervalDays,
+            daysOfWeek: med.daysOfWeek,
+            times: med.scheduleTimes.map((t) => t.toKey()).toList(),
+            mealRelation: med.mealRelation,
+            notes: med.notes.length > 280
+                ? med.notes.substring(0, 280)
+                : med.notes,
+            isActive: med.isActive,
+          ),
+        );
+      }
+      await saveSchedules(existingSchedules);
+    }
+
+    await prefs.setInt(_schemaVersionKey, currentSchemaVersion);
   }
 
   /// Non-destructively inspects current persisted records without modifying them.

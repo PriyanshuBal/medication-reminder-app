@@ -1,10 +1,18 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
+import '../models/audit_event.dart';
+import '../models/dose_event.dart';
 import '../models/dose_log.dart';
 import '../models/medication.dart';
+import '../models/schedule.dart';
+import '../models/share_grant.dart';
 import '../repositories/local_medication_repository.dart';
 import '../repositories/medication_repository.dart';
 import '../services/notification_service.dart';
+import '../services/pdf_export_service.dart';
+import '../services/schedule_engine.dart';
+import '../services/sharing_service.dart';
 import '../services/storage_service.dart';
 import '../services/sync_coordinator.dart';
 
@@ -40,10 +48,17 @@ class MedicationController extends ChangeNotifier {
   final MedicationRepository _repository;
   final NotificationService _notifications;
   final CloudSyncAdapter _cloudSync;
+  final PdfExportService _pdfExportService = PdfExportService();
+  final SharingService _sharingService = SharingService();
   final Uuid _uuid = const Uuid();
 
   List<Medication> _medications = [];
   Map<String, DoseLog> _doseLogs = {};
+  List<Schedule> _schedules = [];
+  List<DoseEvent> _doseEvents = [];
+  List<AuditEvent> _auditEvents = [];
+  List<ShareGrant> _shareGrants = [];
+  List<ConsentRecord> _consentRecords = [];
   DateTime _selectedDate = _stripTime(DateTime.now());
   bool _isLoading = true;
   bool _hasChosenGuest = false;
@@ -51,6 +66,12 @@ class MedicationController extends ChangeNotifier {
   SyncState _syncState = SyncState.localOnly;
 
   List<Medication> get medications => List.unmodifiable(_medications);
+  List<Schedule> get schedules => List.unmodifiable(_schedules);
+  List<DoseEvent> get doseEvents => List.unmodifiable(_doseEvents);
+  List<AuditEvent> get auditEvents => List.unmodifiable(_auditEvents);
+  List<ShareGrant> get shareGrants => List.unmodifiable(_shareGrants);
+  List<ConsentRecord> get consentRecords => List.unmodifiable(_consentRecords);
+  String get effectiveOwnerId => authUserId ?? 'local_owner';
   List<Medication> get activeMedications =>
       _medications.where((m) => m.isActive).toList();
   List<Medication> get lowStockMedications =>
@@ -262,8 +283,35 @@ class MedicationController extends ChangeNotifier {
     } else if (savedTheme == 'dark') {
       _themeMode = ThemeMode.dark;
     }
+
+    // Non-destructive v1 -> v2 migration (captures safety backup first).
+    await _repository.runMigrationsIfNeeded(
+      defaultTimezone: _localIanaTimezone(),
+    );
+
     _medications = await _repository.loadMedications();
     _doseLogs = await _repository.loadDoseLogs();
+    _schedules = await _repository.loadSchedules();
+    _auditEvents = await _repository.loadAuditEvents();
+    _shareGrants = await _repository.loadShareGrants();
+    _consentRecords = await _repository.loadConsentRecords();
+    if (_shareGrants.any((g) => g.status == ShareStatus.revoked)) {
+      await _repository.purgeCaregiverCache();
+    }
+    _doseEvents = ScheduleEngine.evaluateMissedEvents(
+      events: await _repository.loadDoseEvents(),
+    );
+    for (final s in _schedules) {
+      if (s.isActive) {
+        _doseEvents = ScheduleEngine.regenerateRollingWindow(
+          schedule: s,
+          existingEvents: _doseEvents,
+        );
+      }
+    }
+    if (_doseEvents.isNotEmpty) {
+      await _repository.saveDoseEvents(_doseEvents);
+    }
 
     if (!initialized) {
       // Production launches start clean with zero auto-seeded sample data.
@@ -279,6 +327,138 @@ class MedicationController extends ChangeNotifier {
 
     _syncState = _cloudSync.isConfigured ? SyncState.synced : SyncState.localOnly;
     _isLoading = false;
+    notifyListeners();
+  }
+
+  /// Computes adherence summary for a date range and generates an on-device PDF.
+  /// Records a privacy-safe [AuditEvent] (timestamp + range only, no med data).
+  Future<Uint8List> generateSchedulePdf({
+    required ExportRange range,
+    String? patientDisplayName,
+    DateTime? generatedAt,
+  }) async {
+    final now = generatedAt ?? DateTime.now();
+    final adherence = _computePdfAdherence(range, now);
+    final offset = now.timeZoneOffset;
+    final sign = offset.isNegative ? '-' : '+';
+    final absMins = offset.inMinutes.abs();
+    final tzLabel =
+        'UTC$sign${(absMins ~/ 60).toString().padLeft(2, '0')}:${(absMins % 60).toString().padLeft(2, '0')}';
+
+    final bytes = await _pdfExportService.buildSchedulePdf(
+      medications: _medications,
+      range: range,
+      adherence: adherence,
+      patientDisplayName: patientDisplayName,
+      timezoneLabel: tzLabel,
+      generatedAt: now,
+    );
+
+    final audit = AuditEvent(
+      id: _uuid.v4(),
+      action: 'pdf_export',
+      timestampUtc: now.toUtc(),
+      rangeKey: range.key,
+    );
+    _auditEvents = [..._auditEvents, audit];
+    await _repository.saveAuditEvents(_auditEvents);
+    notifyListeners();
+    return bytes;
+  }
+
+  PdfAdherenceSummary _computePdfAdherence(ExportRange range, DateTime now) {
+    if (range == ExportRange.activeOnly) {
+      return const PdfAdherenceSummary(
+        takenCount: 0,
+        skippedCount: 0,
+        missedCount: 0,
+      );
+    }
+    final today = _stripTime(now);
+    var taken = 0;
+    var skipped = 0;
+    var missed = 0;
+
+    for (var i = 0; i < range.days; i++) {
+      final date = today.subtract(Duration(days: i));
+      final summary = getSummaryForDate(date);
+      taken += summary.takenCount;
+      skipped += summary.skippedCount;
+      final remaining =
+          (summary.totalScheduled - summary.takenCount - summary.skippedCount)
+              .clamp(0, summary.totalScheduled);
+      if (i > 0) {
+        missed += remaining;
+      }
+    }
+
+    return PdfAdherenceSummary(
+      takenCount: taken,
+      skippedCount: skipped,
+      missedCount: missed,
+    );
+  }
+
+  /// Creates an explicit caregiver invitation grant and returns the single-use
+  /// token (valid for 72 hours). Sharing is strictly off by default.
+  Future<({ShareGrant grant, String oneTimeToken})> createShareGrant({
+    required String caregiverContact,
+    required ShareScope scope,
+    bool includeMedNameInAlerts = false,
+  }) async {
+    final created = _sharingService.createGrant(
+      ownerId: effectiveOwnerId,
+      caregiverContact: caregiverContact,
+      scope: scope,
+      includeMedNameInAlerts: includeMedNameInAlerts,
+    );
+    _shareGrants = [..._shareGrants, created.grant];
+    _consentRecords = [..._consentRecords, created.consent];
+    await _repository.saveShareGrants(_shareGrants);
+    await _repository.saveConsentRecords(_consentRecords);
+    notifyListeners();
+    return (grant: created.grant, oneTimeToken: created.oneTimeToken);
+  }
+
+  /// Revokes a caregiver grant immediately, writes a [ConsentRecord], and
+  /// purges any locally cached shared data.
+  Future<void> revokeShareGrant(String grantId) async {
+    final idx = _shareGrants.indexWhere((g) => g.id == grantId);
+    if (idx == -1) return;
+    final result = _sharingService.revokeGrant(
+      grant: _shareGrants[idx],
+      actorId: effectiveOwnerId,
+    );
+    final nextGrants = [..._shareGrants];
+    nextGrants[idx] = result.grant;
+    _shareGrants = nextGrants;
+    _consentRecords = [..._consentRecords, result.consent];
+    await _repository.saveShareGrants(_shareGrants);
+    await _repository.saveConsentRecords(_consentRecords);
+    await _repository.purgeCaregiverCache();
+    notifyListeners();
+  }
+
+  /// Changes an active or invited grant's scope and records consent.
+  Future<void> changeShareGrantScope({
+    required String grantId,
+    required ShareScope newScope,
+    bool? includeMedNameInAlerts,
+  }) async {
+    final idx = _shareGrants.indexWhere((g) => g.id == grantId);
+    if (idx == -1) return;
+    final result = _sharingService.changeScope(
+      grant: _shareGrants[idx],
+      actorId: effectiveOwnerId,
+      newScope: newScope,
+      includeMedNameInAlerts: includeMedNameInAlerts,
+    );
+    final nextGrants = [..._shareGrants];
+    nextGrants[idx] = result.grant;
+    _shareGrants = nextGrants;
+    _consentRecords = [..._consentRecords, result.consent];
+    await _repository.saveShareGrants(_shareGrants);
+    await _repository.saveConsentRecords(_consentRecords);
     notifyListeners();
   }
 
@@ -355,10 +535,53 @@ class MedicationController extends ChangeNotifier {
     return doses;
   }
 
+  static String _localIanaTimezone() {
+    final offsetMs = DateTime.now().timeZoneOffset.inMilliseconds;
+    if (offsetMs == 19800000) return 'Asia/Kolkata';
+    return 'UTC';
+  }
+
+  Schedule _scheduleFromMedication(Medication med) {
+    return Schedule(
+      id: 'sched_${med.id}',
+      medicationId: med.id,
+      startDate: med.startDate ?? med.createdAt,
+      endDate: med.endDate,
+      timezone: _localIanaTimezone(),
+      recurrence: med.recurrence,
+      intervalDays: med.intervalDays,
+      daysOfWeek: med.daysOfWeek,
+      times: med.scheduleTimes.map((t) => t.toKey()).toList(),
+      mealRelation: med.mealRelation,
+      notes: med.notes.length > 280 ? med.notes.substring(0, 280) : med.notes,
+      isActive: med.isActive,
+    );
+  }
+
+  Future<void> _syncScheduleForMedication(Medication med) async {
+    final schedule = _scheduleFromMedication(med);
+    schedule.validate();
+    final nextSchedules = [..._schedules];
+    final idx = nextSchedules.indexWhere((s) => s.medicationId == med.id);
+    if (idx == -1) {
+      nextSchedules.add(schedule);
+    } else {
+      nextSchedules[idx] = schedule;
+    }
+    _schedules = nextSchedules;
+    _doseEvents = ScheduleEngine.regenerateRollingWindow(
+      schedule: schedule,
+      existingEvents: _doseEvents,
+    );
+    await _repository.saveSchedules(_schedules);
+    await _repository.saveDoseEvents(_doseEvents);
+  }
+
   Future<void> addMedication(Medication medication) async {
-    final med = medication.copyWith(id: _uuid.v4());
+    final med = medication.copyWith(id: _uuid.v4(), ownerId: authUserId);
     _medications = [..._medications, med];
     await _repository.saveMedications(_medications);
+    await _syncScheduleForMedication(med);
     if (med.isActive) {
       await _notifications.rescheduleForMedication(med);
     }
@@ -375,6 +598,7 @@ class MedicationController extends ChangeNotifier {
     nextList[oldIndex] = updated;
     _medications = nextList;
     await _repository.saveMedications(_medications);
+    await _syncScheduleForMedication(updated);
 
     if (updated.isActive) {
       await _notifications.rescheduleForMedication(updated);

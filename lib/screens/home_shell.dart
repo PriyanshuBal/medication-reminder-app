@@ -1,6 +1,7 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../layout/adaptive_layout.dart';
+import '../layout/breakpoints.dart';
 import '../models/dose_log.dart';
 import '../models/medication.dart';
 import '../providers/medication_controller.dart';
@@ -141,6 +142,7 @@ class _HomeShellState extends State<HomeShell> {
       );
     }
 
+    final sizeClass = windowSizeClassOf(context);
     final screens = [
       TodayScreen(onAddMedication: () => _openForm()),
       MedicationsScreen(
@@ -150,27 +152,112 @@ class _HomeShellState extends State<HomeShell> {
       const HistoryScreen(),
     ];
 
-    return Scaffold(
-      extendBody: true,
-      body: HudGridBackground(
-        child: SafeArea(
-          bottom: false,
-          child: IndexedStack(
-            index: _selectedIndex,
-            children: screens,
+    final bodyStack = IndexedStack(
+      index: _selectedIndex,
+      children: screens,
+    );
+
+    // Compact: Material 3 bottom NavigationBar.
+    if (sizeClass == WindowSizeClass.compact) {
+      return Scaffold(
+        body: HudGridBackground(
+          child: SafeArea(
+            bottom: false,
+            child: bodyStack,
           ),
         ),
-      ),
-      bottomNavigationBar: _FuturisticNavBar(
-        selectedIndex: _selectedIndex,
-        onSelect: (index) => setState(() => _selectedIndex = index),
+        bottomNavigationBar: _AdaptiveBottomBar(
+          selectedIndex: _selectedIndex,
+          onSelect: (index) => setState(() => _selectedIndex = index),
+        ),
+      );
+    }
+
+    // Medium (collapsed) & Expanded (extended) Material 3 NavigationRail.
+    final isExtended = sizeClass == WindowSizeClass.expanded;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final accent = theme.colorScheme.primary;
+
+    return Scaffold(
+      body: HudGridBackground(
+        child: SafeArea(
+          child: Row(
+            children: [
+              NavigationRail(
+                extended: isExtended,
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: (index) =>
+                    setState(() => _selectedIndex = index),
+                backgroundColor: isDark
+                    ? AppTheme.darkCard.withValues(alpha: 0.85)
+                    : AppTheme.lightCard.withValues(alpha: 0.92),
+                indicatorColor:
+                    accent.withValues(alpha: isDark ? 0.18 : 0.14),
+                selectedIconTheme: IconThemeData(color: accent),
+                unselectedIconTheme: IconThemeData(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                selectedLabelTextStyle: AppTheme.hudLabelStyle(
+                  context,
+                  fontSize: 10.5,
+                  color: accent,
+                  letterSpacing: 1.2,
+                ),
+                unselectedLabelTextStyle: AppTheme.hudLabelStyle(
+                  context,
+                  fontSize: 10.5,
+                  color: theme.colorScheme.onSurfaceVariant,
+                  letterSpacing: 1.2,
+                ),
+                labelType: isExtended
+                    ? NavigationRailLabelType.none
+                    : NavigationRailLabelType.selected,
+                leading: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BreathingGlowDot(color: accent, size: 8),
+                      if (isExtended) ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          'MEDCORE',
+                          style: AppTheme.hudLabelStyle(
+                            context,
+                            fontSize: 12,
+                            color: accent,
+                            letterSpacing: 1.6,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                destinations: [
+                  for (final dest in adaptiveDestinations)
+                    NavigationRailDestination(
+                      icon: Icon(dest.icon),
+                      selectedIcon: Icon(dest.selectedIcon),
+                      label: Text(dest.label),
+                    ),
+                ],
+              ),
+              VerticalDivider(
+                width: 1,
+                color: accent.withValues(alpha: isDark ? 0.18 : 0.12),
+              ),
+              Expanded(child: bodyStack),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _FuturisticNavBar extends StatelessWidget {
-  const _FuturisticNavBar({
+class _AdaptiveBottomBar extends StatelessWidget {
+  const _AdaptiveBottomBar({
     required this.selectedIndex,
     required this.onSelect,
   });
@@ -184,137 +271,22 @@ class _FuturisticNavBar extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final accent = theme.colorScheme.primary;
 
-    const items = [
-      (icon: Icons.today_outlined, active: Icons.today_rounded, label: 'TODAY'),
-      (
-        icon: Icons.medication_outlined,
-        active: Icons.medication_rounded,
-        label: 'MEDS',
-      ),
-      (
-        icon: Icons.calendar_month_outlined,
-        active: Icons.calendar_month_rounded,
-        label: 'HISTORY',
-      ),
-    ];
-
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(22),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-            child: Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(
-                color: isDark
-                    ? AppTheme.darkCard.withValues(alpha: 0.78)
-                    : AppTheme.lightCard.withValues(alpha: 0.86),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: accent.withValues(alpha: isDark ? 0.28 : 0.22),
-                  width: 1,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: isDark
-                        ? Colors.black.withValues(alpha: 0.45)
-                        : const Color(0xFF0F1B29).withValues(alpha: 0.1),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  for (var i = 0; i < items.length; i++)
-                    Expanded(
-                      child: _NavBarItem(
-                        icon: i == selectedIndex
-                            ? items[i].active
-                            : items[i].icon,
-                        label: items[i].label,
-                        isSelected: i == selectedIndex,
-                        accent: accent,
-                        isDark: isDark,
-                        onTap: () => onSelect(i),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+    return NavigationBar(
+      selectedIndex: selectedIndex,
+      onDestinationSelected: onSelect,
+      backgroundColor: isDark
+          ? AppTheme.darkCard.withValues(alpha: 0.92)
+          : AppTheme.lightCard.withValues(alpha: 0.96),
+      indicatorColor: accent.withValues(alpha: isDark ? 0.18 : 0.14),
+      surfaceTintColor: Colors.transparent,
+      destinations: [
+        for (final dest in adaptiveDestinations)
+          NavigationDestination(
+            icon: Icon(dest.icon),
+            selectedIcon: Icon(dest.selectedIcon, color: accent),
+            label: dest.label,
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NavBarItem extends StatelessWidget {
-  const _NavBarItem({
-    required this.icon,
-    required this.label,
-    required this.isSelected,
-    required this.accent,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool isSelected;
-  final Color accent;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final inactiveColor = theme.colorScheme.onSurfaceVariant;
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        decoration: BoxDecoration(
-          color: isSelected
-              ? accent.withValues(alpha: isDark ? 0.16 : 0.12)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected
-                ? accent.withValues(alpha: isDark ? 0.45 : 0.35)
-                : Colors.transparent,
-            width: 1,
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 21,
-              color: isSelected ? accent : inactiveColor,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: AppTheme.hudLabelStyle(
-                context,
-                fontSize: 9.2,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: isSelected ? accent : inactiveColor,
-                letterSpacing: 1.1,
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 }

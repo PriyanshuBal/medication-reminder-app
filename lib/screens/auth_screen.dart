@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../layout/adaptive_layout.dart';
+import '../layout/breakpoints.dart';
 import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/data_backup_sheet.dart';
@@ -126,9 +128,11 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
       body: HudGridBackground(
         child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
-            children: [
+          child: AdaptiveContentContainer(
+            maxWidth: AdaptiveBreakpoints.formMaxWidth,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 36),
+              children: [
               if (widget.isLaunchGate) ...[
                 const SizedBox(height: 8),
                 Center(
@@ -577,6 +581,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 ),
               ],
             ],
+            ),
           ),
         ),
       ),

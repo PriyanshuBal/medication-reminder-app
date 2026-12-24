@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../layout/adaptive_layout.dart';
 import '../providers/medication_controller.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
@@ -14,10 +15,8 @@ class DataBackupSheet extends StatefulWidget {
   const DataBackupSheet({super.key});
 
   static Future<void> show(BuildContext context) {
-    return showModalBottomSheet<void>(
+    return showAdaptiveModal<void>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
       builder: (_) => const DataBackupSheet(),
     );
   }
@@ -191,20 +190,30 @@ class _DataBackupSheetState extends State<DataBackupSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                BreathingGlowDot(color: accent, size: 7),
-                const SizedBox(width: 8),
-                Text(
-                  'DATA, BACKUP & SYNC',
-                  style: AppTheme.hudLabelStyle(
-                    context,
-                    fontSize: 12,
-                    color: accent,
-                    letterSpacing: 1.4,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    BreathingGlowDot(color: accent, size: 7),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'DATA, BACKUP & SYNC',
+                        style: AppTheme.hudLabelStyle(
+                          context,
+                          fontSize: 12,
+                          color: accent,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const Spacer(),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),

@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../layout/adaptive_layout.dart';
+import '../layout/breakpoints.dart';
 import '../models/dose_log.dart';
 import '../providers/medication_controller.dart';
 import '../services/notification_service.dart';
@@ -35,6 +37,10 @@ class TodayScreen extends StatelessWidget {
     final lowStock = controller.lowStockMedications;
     final isToday = DateUtils.isSameDay(selectedDate, DateTime.now());
 
+    final sizeClass = windowSizeClassOf(context);
+    final isTwoColumn = sizeClass != WindowSizeClass.compact;
+    final compactHeight = AdaptiveBreakpoints.isCompactHeight(context);
+
     final periods = ['Morning', 'Afternoon', 'Evening', 'Night'];
     final grouped = <String, List<ScheduledDose>>{
       for (final p in periods) p: [],
@@ -43,11 +49,18 @@ class TodayScreen extends StatelessWidget {
       grouped[dose.doseTime.dayPeriodLabel]?.add(dose);
     }
 
-    return CustomScrollView(
+    return AdaptiveContentContainer(
+      maxWidth: AdaptiveBreakpoints.dashboardMaxWidth,
+      child: CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              compactHeight ? 6 : 12,
+              12,
+              compactHeight ? 4 : 8,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -62,13 +75,15 @@ class TodayScreen extends StatelessWidget {
                             size: 6,
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            'MEDCORE // ${DateFormat('EEE, MMM d').format(selectedDate).toUpperCase()}',
-                            style: AppTheme.hudLabelStyle(
-                              context,
-                              fontSize: 10,
-                              color: theme.colorScheme.primary,
-                              letterSpacing: 1.3,
+                          Flexible(
+                            child: Text(
+                              'MEDCORE // ${DateFormat('EEE, MMM d').format(selectedDate).toUpperCase()}',
+                              style: AppTheme.hudLabelStyle(
+                                context,
+                                fontSize: 10,
+                                color: theme.colorScheme.primary,
+                                letterSpacing: 1.3,
+                              ),
                             ),
                           ),
                         ],
@@ -291,43 +306,143 @@ class TodayScreen extends StatelessWidget {
               ),
               SliverPadding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                sliver: SliverList.separated(
-                  itemCount: grouped[period]!.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final dose = grouped[period]![index];
-                    return AnimatedHudEntrance(
-                      delayMs: index * 60,
-                      child: DoseCard(
-                        dose: dose,
-                        onTake: () {
-                          controller.logDoseStatus(dose, DoseStatus.taken);
-                          _showSnack(
-                            context,
-                            'Logged ${dose.medication.name} as taken',
+                sliver: isTwoColumn
+                    ? SliverList.separated(
+                        itemCount: (grouped[period]!.length / 2).ceil(),
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        itemBuilder: (context, rowIndex) {
+                          final leftIndex = rowIndex * 2;
+                          final rightIndex = leftIndex + 1;
+                          final items = grouped[period]!;
+                          final left = items[leftIndex];
+                          final right =
+                              rightIndex < items.length ? items[rightIndex] : null;
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: DoseCard(
+                                  dose: left,
+                                  onTake: () {
+                                    controller.logDoseStatus(
+                                      left,
+                                      DoseStatus.taken,
+                                    );
+                                    _showSnack(
+                                      context,
+                                      'Logged ${left.medication.name} as taken',
+                                    );
+                                  },
+                                  onSkip: () {
+                                    controller.logDoseStatus(
+                                      left,
+                                      DoseStatus.skipped,
+                                    );
+                                    _showSnack(
+                                      context,
+                                      'Skipped ${left.medication.name}',
+                                    );
+                                  },
+                                  onSnooze: () =>
+                                      _showSnoozeSheet(context, controller, left),
+                                  onUndo: () {
+                                    controller.logDoseStatus(
+                                      left,
+                                      DoseStatus.pending,
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: right == null
+                                    ? const SizedBox.shrink()
+                                    : DoseCard(
+                                        dose: right,
+                                        onTake: () {
+                                          controller.logDoseStatus(
+                                            right,
+                                            DoseStatus.taken,
+                                          );
+                                          _showSnack(
+                                            context,
+                                            'Logged ${right.medication.name} as taken',
+                                          );
+                                        },
+                                        onSkip: () {
+                                          controller.logDoseStatus(
+                                            right,
+                                            DoseStatus.skipped,
+                                          );
+                                          _showSnack(
+                                            context,
+                                            'Skipped ${right.medication.name}',
+                                          );
+                                        },
+                                        onSnooze: () => _showSnoozeSheet(
+                                          context,
+                                          controller,
+                                          right,
+                                        ),
+                                        onUndo: () {
+                                          controller.logDoseStatus(
+                                            right,
+                                            DoseStatus.pending,
+                                          );
+                                        },
+                                      ),
+                              ),
+                            ],
                           );
                         },
-                        onSkip: () {
-                          controller.logDoseStatus(dose, DoseStatus.skipped);
-                          _showSnack(
-                            context,
-                            'Skipped ${dose.medication.name}',
+                      )
+                    : SliverList.separated(
+                        itemCount: grouped[period]!.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final dose = grouped[period]![index];
+                          return AnimatedHudEntrance(
+                            delayMs: index * 60,
+                            child: DoseCard(
+                              dose: dose,
+                              onTake: () {
+                                controller.logDoseStatus(
+                                  dose,
+                                  DoseStatus.taken,
+                                );
+                                _showSnack(
+                                  context,
+                                  'Logged ${dose.medication.name} as taken',
+                                );
+                              },
+                              onSkip: () {
+                                controller.logDoseStatus(
+                                  dose,
+                                  DoseStatus.skipped,
+                                );
+                                _showSnack(
+                                  context,
+                                  'Skipped ${dose.medication.name}',
+                                );
+                              },
+                              onSnooze: () =>
+                                  _showSnoozeSheet(context, controller, dose),
+                              onUndo: () {
+                                controller.logDoseStatus(
+                                  dose,
+                                  DoseStatus.pending,
+                                );
+                              },
+                            ),
                           );
-                        },
-                        onSnooze: () =>
-                            _showSnoozeSheet(context, controller, dose),
-                        onUndo: () {
-                          controller.logDoseStatus(dose, DoseStatus.pending);
                         },
                       ),
-                    );
-                  },
-                ),
               ),
             ],
-          const SliverToBoxAdapter(child: SizedBox(height: 120)),
+          const SliverToBoxAdapter(child: SizedBox(height: 96)),
         ],
       ],
+      ),
     );
   }
 
@@ -355,9 +470,8 @@ class TodayScreen extends StatelessWidget {
     BuildContext context,
     MedicationController controller,
   ) {
-    showModalBottomSheet<void>(
+    showAdaptiveModal<void>(
       context: context,
-      showDragHandle: true,
       builder: (ctx) {
         return FutureBuilder<(AlarmPermissionStatus, int)>(
           future: Future.wait([
@@ -518,9 +632,8 @@ class TodayScreen extends StatelessWidget {
     MedicationController controller,
     ScheduledDose dose,
   ) {
-    showModalBottomSheet<void>(
+    showAdaptiveModal<void>(
       context: context,
-      showDragHandle: true,
       builder: (ctx) {
         return SafeArea(
           child: Padding(
@@ -800,7 +913,11 @@ class _DailyProgressCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
                     Text(
                       'DAILY TELEMETRY',
@@ -811,7 +928,6 @@ class _DailyProgressCard extends StatelessWidget {
                         letterSpacing: 1.3,
                       ),
                     ),
-                    const Spacer(),
                     if (streak > 0)
                       Container(
                         padding: const EdgeInsets.symmetric(

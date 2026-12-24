@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
+import '../layout/adaptive_layout.dart';
+import '../layout/breakpoints.dart';
 import '../models/dose_log.dart';
 import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
@@ -39,6 +41,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final controller = context.watch<MedicationController>();
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isExpanded = windowSizeClassOf(context) == WindowSizeClass.expanded;
+    final hinge = AdaptiveBreakpoints.verticalHingeBoundsOf(context);
+    final minTapTarget = minTapTargetForPlatform(context);
     final adherenceRate = controller.getAdherenceRate(days: 30);
     final currentStreak = controller.currentStreak;
     final bestStreak = controller.bestStreak;
@@ -50,229 +55,275 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ? AppTheme.statusSnoozed
             : AppTheme.statusSkipped;
 
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+    final adherenceCard = GlassHudCard(
+      padding: const EdgeInsets.all(16),
+      accentColor: ringColor,
+      showCornerTicks: true,
+      child: Row(
+        children: [
+          AdherenceRing(
+            progress: adherenceRate,
+            size: 90,
+            strokeWidth: 8,
+            progressColor: ringColor,
+          ),
+          const SizedBox(width: 16),
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Text(
+                  'ADHERENCE INDEX',
+                  style: AppTheme.hudLabelStyle(
+                    context,
+                    fontSize: 9.8,
+                    color: ringColor,
+                    letterSpacing: 1.3,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 14,
+                  runSpacing: 10,
                   children: [
-                    BreathingGlowDot(
-                      color: theme.colorScheme.primary,
-                      size: 6,
+                    _MiniStat(
+                      label: 'STREAK',
+                      value: '${currentStreak}D',
+                      icon: Icons.local_fire_department_rounded,
+                      color: AppTheme.statusSnoozed,
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'ANALYTICS // 30-DAY WINDOW',
-                      style: AppTheme.hudLabelStyle(
-                        context,
-                        fontSize: 10,
-                        color: theme.colorScheme.primary,
-                        letterSpacing: 1.3,
-                      ),
+                    _MiniStat(
+                      label: 'BEST',
+                      value: '${bestStreak}D',
+                      icon: Icons.emoji_events_rounded,
+                      color: theme.colorScheme.primary,
+                    ),
+                    _MiniStat(
+                      label: 'TAKEN',
+                      value: '$totalTaken',
+                      icon: Icons.verified_rounded,
+                      color: isDark
+                          ? AppTheme.statusTaken
+                          : AppTheme.statusTakenLight,
                     ),
                   ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  'History & Adherence',
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.4,
-                  ),
                 ),
               ],
             ),
           ),
-        ),
-        SliverToBoxAdapter(
-          child: AnimatedHudEntrance(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
-              child: GlassHudCard(
-                padding: const EdgeInsets.all(16),
-                accentColor: ringColor,
-                showCornerTicks: true,
-                child: Row(
-                  children: [
-                    AdherenceRing(
-                      progress: adherenceRate,
-                      size: 90,
-                      strokeWidth: 8,
-                      progressColor: ringColor,
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'ADHERENCE INDEX',
-                            style: AppTheme.hudLabelStyle(
-                              context,
-                              fontSize: 9.8,
-                              color: ringColor,
-                              letterSpacing: 1.3,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 14,
-                            runSpacing: 10,
-                            children: [
-                              _MiniStat(
-                                label: 'STREAK',
-                                value: '${currentStreak}D',
-                                icon: Icons.local_fire_department_rounded,
-                                color: AppTheme.statusSnoozed,
-                              ),
-                              _MiniStat(
-                                label: 'BEST',
-                                value: '${bestStreak}D',
-                                icon: Icons.emoji_events_rounded,
-                                color: theme.colorScheme.primary,
-                              ),
-                              _MiniStat(
-                                label: 'TAKEN',
-                                value: '$totalTaken',
-                                icon: Icons.verified_rounded,
-                                color: isDark
-                                    ? AppTheme.statusTaken
-                                    : AppTheme.statusTakenLight,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+        ],
+      ),
+    );
+
+    final calendarCard = GlassHudCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              AdaptiveFocusHover(
+                borderRadius: 20,
+                child: IconButton(
+                  constraints: BoxConstraints(
+                    minWidth: minTapTarget,
+                    minHeight: minTapTarget,
+                  ),
+                  onPressed: () => _changeMonth(-1),
+                  icon: const Icon(Icons.chevron_left_rounded),
                 ),
               ),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: AnimatedHudEntrance(
-            delayMs: 80,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: GlassHudCard(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        IconButton(
-                          onPressed: () => _changeMonth(-1),
-                          icon: const Icon(Icons.chevron_left_rounded),
-                        ),
-                        Text(
-                          DateFormat('MMMM yyyy')
-                              .format(_displayedMonth)
-                              .toUpperCase(),
-                          style: AppTheme.hudLabelStyle(
-                            context,
-                            fontSize: 12.5,
-                            color: theme.colorScheme.onSurface,
-                            letterSpacing: 1.5,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => _changeMonth(1),
-                          icon: const Icon(Icons.chevron_right_rounded),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    _CalendarGrid(
-                      month: _displayedMonth,
-                      focusedDay: _focusedDay,
-                      controller: controller,
-                      onSelectDay: (day) => setState(() => _focusedDay = day),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      alignment: WrapAlignment.center,
-                      spacing: 14,
-                      runSpacing: 6,
-                      children: [
-                        _LegendDot(
-                          color: isDark
-                              ? AppTheme.statusTaken
-                              : AppTheme.statusTakenLight,
-                          label: 'COMPLETE',
-                        ),
-                        const _LegendDot(
-                          color: AppTheme.statusSnoozed,
-                          label: 'PARTIAL',
-                        ),
-                        const _LegendDot(
-                          color: AppTheme.statusSkipped,
-                          label: 'MISSED',
-                        ),
-                      ],
-                    ),
-                  ],
+              Flexible(
+                child: Text(
+                  DateFormat('MMMM yyyy')
+                      .format(_displayedMonth)
+                      .toUpperCase(),
+                  textAlign: TextAlign.center,
+                  style: AppTheme.hudLabelStyle(
+                    context,
+                    fontSize: 12.5,
+                    color: theme.colorScheme.onSurface,
+                    letterSpacing: 1.5,
+                  ),
                 ),
               ),
-            ),
+              AdaptiveFocusHover(
+                borderRadius: 20,
+                child: IconButton(
+                  constraints: BoxConstraints(
+                    minWidth: minTapTarget,
+                    minHeight: minTapTarget,
+                  ),
+                  onPressed: () => _changeMonth(1),
+                  icon: const Icon(Icons.chevron_right_rounded),
+                ),
+              ),
+            ],
           ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
-            child: HudSectionHeader(
-              title: DateFormat('EEEE, MMM d').format(_focusedDay),
-              counter: focusedDoses.isEmpty
-                  ? '00'
-                  : focusedDoses.length.toString().padLeft(2, '0'),
-            ),
+          const SizedBox(height: 6),
+          _CalendarGrid(
+            month: _displayedMonth,
+            focusedDay: _focusedDay,
+            controller: controller,
+            onSelectDay: (day) => setState(() => _focusedDay = day),
           ),
-        ),
-        if (focusedDoses.isEmpty)
+          const SizedBox(height: 12),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 14,
+            runSpacing: 6,
+            children: [
+              _LegendDot(
+                color: isDark
+                    ? AppTheme.statusTaken
+                    : AppTheme.statusTakenLight,
+                label: 'COMPLETE',
+              ),
+              const _LegendDot(
+                color: AppTheme.statusSnoozed,
+                label: 'PARTIAL',
+              ),
+              const _LegendDot(
+                color: AppTheme.statusSkipped,
+                label: 'MISSED',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final hingeGap = hinge != null ? hinge.width + 16.0 : 12.0;
+
+    return AdaptiveContentContainer(
+      maxWidth: AdaptiveBreakpoints.dashboardMaxWidth,
+      child: CustomScrollView(
+        slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
-              child: GlassHudCard(
-                padding: const EdgeInsets.all(20),
-                child: Center(
-                  child: Text(
-                    'No doses logged on this cycle.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      BreathingGlowDot(
+                        color: theme.colorScheme.primary,
+                        size: 6,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'ANALYTICS // 30-DAY WINDOW',
+                          style: AppTheme.hudLabelStyle(
+                            context,
+                            fontSize: 10,
+                            color: theme.colorScheme.primary,
+                            letterSpacing: 1.3,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'History & Adherence',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (isExpanded)
+            SliverToBoxAdapter(
+              child: AnimatedHudEntrance(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 4, child: adherenceCard),
+                      SizedBox(width: hingeGap),
+                      Expanded(flex: 6, child: calendarCard),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            SliverToBoxAdapter(
+              child: AnimatedHudEntrance(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+                  child: adherenceCard,
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: AnimatedHudEntrance(
+                delayMs: 80,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: calendarCard,
+                ),
+              ),
+            ),
+          ],
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
+              child: HudSectionHeader(
+                title: DateFormat('EEEE, MMM d').format(_focusedDay),
+                counter: focusedDoses.isEmpty
+                    ? '00'
+                    : focusedDoses.length.toString().padLeft(2, '0'),
+              ),
+            ),
+          ),
+          if (focusedDoses.isEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
+                child: GlassHudCard(
+                  padding: const EdgeInsets.all(20),
+                  child: Center(
+                    child: Text(
+                      'No doses logged on this cycle.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ),
               ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+              sliver: SliverList.separated(
+                itemCount: focusedDoses.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final dose = focusedDoses[index];
+                  return DoseCard(
+                    dose: dose,
+                    showActions: false,
+                    onTake: () =>
+                        controller.logDoseStatus(dose, DoseStatus.taken),
+                    onSkip: () =>
+                        controller.logDoseStatus(dose, DoseStatus.skipped),
+                    onSnooze: () {},
+                    onUndo: () =>
+                        controller.logDoseStatus(dose, DoseStatus.pending),
+                  );
+                },
+              ),
             ),
-          )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
-            sliver: SliverList.separated(
-              itemCount: focusedDoses.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final dose = focusedDoses[index];
-                return DoseCard(
-                  dose: dose,
-                  showActions: false,
-                  onTake: () =>
-                      controller.logDoseStatus(dose, DoseStatus.taken),
-                  onSkip: () =>
-                      controller.logDoseStatus(dose, DoseStatus.skipped),
-                  onSnooze: () {},
-                  onUndo: () =>
-                      controller.logDoseStatus(dose, DoseStatus.pending),
-                );
-              },
-            ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

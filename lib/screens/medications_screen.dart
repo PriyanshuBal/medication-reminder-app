@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../layout/adaptive_layout.dart';
+import '../layout/breakpoints.dart';
 import '../models/medication.dart';
 import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
@@ -26,11 +28,15 @@ class MedicationsScreen extends StatefulWidget {
 class _MedicationsScreenState extends State<MedicationsScreen> {
   String _searchQuery = '';
   bool _showLowStockOnly = false;
+  String? _selectedMedId;
 
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<MedicationController>();
     final theme = Theme.of(context);
+    final sizeClass = windowSizeClassOf(context);
+    final isExpanded = sizeClass == WindowSizeClass.expanded;
+    final hinge = AdaptiveBreakpoints.verticalHingeBoundsOf(context);
     final query = _searchQuery.trim().toLowerCase();
 
     final meds = controller.medications.where((med) {
@@ -42,7 +48,11 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
     }).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-    return CustomScrollView(
+    final selectedMed = isExpanded && meds.isNotEmpty
+        ? (meds.where((m) => m.id == _selectedMedId).firstOrNull ?? meds.first)
+        : null;
+
+    final listScroll = CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
@@ -61,13 +71,15 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                             size: 6,
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            'INVENTORY // ${controller.activeMedications.length} ACTIVE',
-                            style: AppTheme.hudLabelStyle(
-                              context,
-                              fontSize: 10,
-                              color: theme.colorScheme.primary,
-                              letterSpacing: 1.3,
+                          Flexible(
+                            child: Text(
+                              'INVENTORY // ${controller.activeMedications.length} ACTIVE',
+                              style: AppTheme.hudLabelStyle(
+                                context,
+                                fontSize: 10,
+                                color: theme.colorScheme.primary,
+                                letterSpacing: 1.3,
+                              ),
                             ),
                           ),
                         ],
@@ -289,6 +301,14 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                   delayMs: index * 50,
                   child: _MedicationListCard(
                     medication: med,
+                    isSelected: isExpanded && selectedMed?.id == med.id,
+                    onTap: () {
+                      if (isExpanded) {
+                        setState(() => _selectedMedId = med.id);
+                      } else {
+                        widget.onEditMedication(med);
+                      }
+                    },
                     onEdit: () => widget.onEditMedication(med),
                     onToggleActive: () =>
                         controller.toggleMedicationActive(med.id),
@@ -301,6 +321,41 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
             ),
           ),
       ],
+    );
+
+    if (!isExpanded || selectedMed == null) {
+      return AdaptiveContentContainer(
+        maxWidth: AdaptiveBreakpoints.listMaxWidth,
+        child: listScroll,
+      );
+    }
+
+    final hingeGap = hinge != null ? hinge.width + 16.0 : 16.0;
+    return AdaptiveContentContainer(
+      maxWidth: AdaptiveBreakpoints.dashboardMaxWidth,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(flex: 5, child: listScroll),
+          SizedBox(width: hingeGap),
+          Expanded(
+            flex: 5,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(0, 20, 16, 40),
+              child: _MedicationDetailPane(
+                medication: selectedMed,
+                onEdit: () => widget.onEditMedication(selectedMed),
+                onRefill: () =>
+                    _showRefillDialog(context, controller, selectedMed),
+                onDelete: () =>
+                    _confirmDelete(context, controller, selectedMed),
+                onToggleActive: () =>
+                    controller.toggleMedicationActive(selectedMed.id),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -397,6 +452,8 @@ class _MedicationListCard extends StatelessWidget {
     required this.onToggleActive,
     required this.onRefill,
     required this.onDelete,
+    this.isSelected = false,
+    this.onTap,
   });
 
   final Medication medication;
@@ -404,6 +461,8 @@ class _MedicationListCard extends StatelessWidget {
   final VoidCallback onToggleActive;
   final VoidCallback onRefill;
   final VoidCallback onDelete;
+  final bool isSelected;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -414,10 +473,13 @@ class _MedicationListCard extends StatelessWidget {
 
     return GlassHudCard(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
-      accentColor: medication.isActive
-          ? medication.color
-          : theme.colorScheme.onSurfaceVariant,
-      onTap: onEdit,
+      accentColor: isSelected
+          ? theme.colorScheme.primary
+          : medication.isActive
+              ? medication.color
+              : theme.colorScheme.onSurfaceVariant,
+      showCornerTicks: isSelected,
+      onTap: onTap ?? onEdit,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -491,8 +553,11 @@ class _MedicationListCard extends StatelessWidget {
             color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
           ),
           const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            runSpacing: 4,
             children: [
               TextButton.icon(
                 onPressed: onRefill,
@@ -507,7 +572,6 @@ class _MedicationListCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
               TextButton.icon(
                 onPressed: onEdit,
                 icon: const Icon(Icons.edit_outlined, size: 16),
@@ -521,7 +585,6 @@ class _MedicationListCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
               IconButton(
                 tooltip: 'Delete',
                 onPressed: onDelete,
@@ -534,6 +597,140 @@ class _MedicationListCard extends StatelessWidget {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MedicationDetailPane extends StatelessWidget {
+  const _MedicationDetailPane({
+    required this.medication,
+    required this.onEdit,
+    required this.onRefill,
+    required this.onDelete,
+    required this.onToggleActive,
+  });
+
+  final Medication medication;
+  final VoidCallback onEdit;
+  final VoidCallback onRefill;
+  final VoidCallback onDelete;
+  final VoidCallback onToggleActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final timesLabel = medication.scheduleTimes
+        .map((t) => t.toFormattedString())
+        .join(', ');
+
+    return GlassHudCard(
+      padding: const EdgeInsets.all(20),
+      accentColor: medication.color,
+      showCornerTicks: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              MedicationIcon(
+                form: medication.form,
+                color: medication.color,
+                size: 52,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      medication.name,
+                      softWrap: true,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${medication.dosageLabel} • ${medication.form.label}',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: medication.isActive,
+                onChanged: (_) => onToggleActive(),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (medication.composition.isNotEmpty) ...[
+            Text('COMPOSITION', style: AppTheme.hudLabelStyle(context)),
+            const SizedBox(height: 4),
+            Text(medication.composition, softWrap: true),
+            const SizedBox(height: 12),
+          ],
+          Text('SCHEDULE', style: AppTheme.hudLabelStyle(context)),
+          const SizedBox(height: 4),
+          Text(
+            '${medication.scheduleSummary} • ${timesLabel.isEmpty ? "No times" : timesLabel}',
+            softWrap: true,
+          ),
+          const SizedBox(height: 12),
+          Text('MEAL RELATION', style: AppTheme.hudLabelStyle(context)),
+          const SizedBox(height: 4),
+          Text(medication.mealRelation.label),
+          const SizedBox(height: 12),
+          Text('STOCK', style: AppTheme.hudLabelStyle(context)),
+          const SizedBox(height: 4),
+          Text(
+            '${medication.stockCount} remaining (alert at ${medication.lowStockThreshold})',
+          ),
+          if (medication.instructions.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text('INSTRUCTIONS', style: AppTheme.hudLabelStyle(context)),
+            const SizedBox(height: 4),
+            Text(medication.instructions, softWrap: true),
+          ],
+          if (medication.notes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text('NOTES', style: AppTheme.hudLabelStyle(context)),
+            const SizedBox(height: 4),
+            Text(medication.notes, softWrap: true),
+          ],
+          const SizedBox(height: 20),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('EDIT'),
+              ),
+              OutlinedButton.icon(
+                onPressed: onRefill,
+                icon: const Icon(Icons.add_box_outlined, size: 18),
+                label: const Text('REFILL'),
+              ),
+              TextButton.icon(
+                onPressed: onDelete,
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: AppTheme.statusSkipped,
+                ),
+                label: const Text(
+                  'DELETE',
+                  style: TextStyle(color: AppTheme.statusSkipped),
                 ),
               ),
             ],
@@ -574,14 +771,16 @@ class _InfoTag extends StatelessWidget {
         children: [
           Icon(icon, size: 12.5, color: effectiveColor),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: AppTheme.monoStyle(
-              context,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: effectiveColor,
-              letterSpacing: 0.3,
+          Flexible(
+            child: Text(
+              label,
+              style: AppTheme.monoStyle(
+                context,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: effectiveColor,
+                letterSpacing: 0.3,
+              ),
             ),
           ),
         ],

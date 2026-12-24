@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../layout/adaptive_layout.dart';
 import '../models/dose_log.dart';
 import '../models/schedule.dart';
 import '../theme/app_theme.dart';
@@ -95,6 +96,7 @@ class DoseCard extends StatelessWidget {
                                   Expanded(
                                     child: Text(
                                       med.name,
+                                      softWrap: true,
                                       style:
                                           theme.textTheme.titleMedium?.copyWith(
                                         fontWeight: FontWeight.w700,
@@ -216,36 +218,52 @@ class DoseCard extends StatelessWidget {
                     if (showActions) ...[
                       const SizedBox(height: 12),
                       if (isResolved)
-                        Row(
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 8,
+                          runSpacing: 4,
                           children: [
-                            Icon(
-                              status == DoseStatus.taken
-                                  ? Icons.verified_rounded
-                                  : Icons.cancel_rounded,
-                              size: 15,
-                              color: statusColor,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  status == DoseStatus.taken
+                                      ? Icons.verified_rounded
+                                      : Icons.cancel_rounded,
+                                  size: 15,
+                                  color: statusColor,
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    status == DoseStatus.taken
+                                        ? 'LOGGED // TAKEN'
+                                        : 'LOGGED // SKIPPED',
+                                    softWrap: true,
+                                    style: AppTheme.hudLabelStyle(
+                                      context,
+                                      fontSize: 10.5,
+                                      color: statusColor,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              status == DoseStatus.taken
-                                  ? 'LOGGED // TAKEN'
-                                  : 'LOGGED // SKIPPED',
-                              style: AppTheme.hudLabelStyle(
-                                context,
-                                fontSize: 10.5,
-                                color: statusColor,
-                              ),
-                            ),
-                            const Spacer(),
-                            TextButton.icon(
-                              onPressed: onUndo,
-                              icon: const Icon(Icons.undo_rounded, size: 15),
-                              label: const Text('UNDO'),
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                textStyle: AppTheme.hudLabelStyle(
-                                  context,
-                                  fontSize: 10.5,
+                            AdaptiveFocusHover(
+                              child: TextButton.icon(
+                                onPressed: onUndo,
+                                icon: const Icon(Icons.undo_rounded, size: 15),
+                                label: const Text('UNDO'),
+                                style: TextButton.styleFrom(
+                                  minimumSize: Size(
+                                    minTapTargetForPlatform(context),
+                                    minTapTargetForPlatform(context),
+                                  ),
+                                  textStyle: AppTheme.hudLabelStyle(
+                                    context,
+                                    fontSize: 10.5,
+                                  ),
                                 ),
                               ),
                             ),
@@ -256,20 +274,33 @@ class DoseCard extends StatelessWidget {
                           children: [
                             Expanded(
                               flex: 2,
-                              child: HudReactiveTap(
-                                child: FilledButton.icon(
-                                  onPressed: onTake,
-                                  icon:
-                                      const Icon(Icons.check_rounded, size: 17),
-                                  label: const Text('TAKE DOSE'),
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 10,
+                              child: AdaptiveFocusHover(
+                                child: HudReactiveTap(
+                                  child: FilledButton.icon(
+                                    onPressed: onTake,
+                                    icon: const Icon(
+                                      Icons.check_rounded,
+                                      size: 17,
                                     ),
-                                    textStyle: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 1.0,
+                                    label: const Text(
+                                      'TAKE DOSE',
+                                      softWrap: true,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: Size(
+                                        minTapTargetForPlatform(context),
+                                        minTapTargetForPlatform(context),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 10,
+                                        horizontal: 8,
+                                      ),
+                                      textStyle: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.8,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -277,34 +308,51 @@ class DoseCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: OutlinedButton(
-                                onPressed: onSnooze,
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 10,
+                              child: AdaptiveFocusHover(
+                                child: OutlinedButton(
+                                  onPressed: onSnooze,
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: Size(
+                                      minTapTargetForPlatform(context),
+                                      minTapTargetForPlatform(context),
+                                    ),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                      horizontal: 6,
+                                    ),
+                                    textStyle: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.5,
+                                    ),
                                   ),
-                                  textStyle: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.7,
+                                  child: const Text(
+                                    'SNOOZE',
+                                    softWrap: true,
+                                    textAlign: TextAlign.center,
                                   ),
                                 ),
-                                child: const Text('SNOOZE'),
                               ),
                             ),
                             const SizedBox(width: 8),
-                            IconButton.outlined(
-                              tooltip: 'Skip dose',
-                              onPressed: onSkip,
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              style: IconButton.styleFrom(
-                                foregroundColor: AppTheme.statusSkipped,
-                                side: BorderSide(
-                                  color: AppTheme.statusSkipped
-                                      .withValues(alpha: 0.42),
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                            AdaptiveFocusHover(
+                              child: IconButton.outlined(
+                                tooltip: 'Skip dose',
+                                onPressed: onSkip,
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                style: IconButton.styleFrom(
+                                  minimumSize: Size(
+                                    minTapTargetForPlatform(context),
+                                    minTapTargetForPlatform(context),
+                                  ),
+                                  foregroundColor: AppTheme.statusSkipped,
+                                  side: BorderSide(
+                                    color: AppTheme.statusSkipped
+                                        .withValues(alpha: 0.42),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
                               ),
                             ),

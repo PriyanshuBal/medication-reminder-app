@@ -322,18 +322,21 @@ class HudSectionHeader extends StatelessWidget {
           Icon(icon, size: 15, color: accent),
           const SizedBox(width: 6),
         ],
-        Text(
-          title.toUpperCase(),
-          style: AppTheme.hudLabelStyle(
-            context,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w800,
-            color: theme.colorScheme.onSurface,
-            letterSpacing: 1.5,
+        Expanded(
+          child: Text(
+            title.toUpperCase(),
+            style: AppTheme.hudLabelStyle(
+              context,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: theme.colorScheme.onSurface,
+              letterSpacing: 1.5,
+            ),
           ),
         ),
         const SizedBox(width: 10),
-        Expanded(
+        SizedBox(
+          width: 24,
           child: Container(
             height: 1,
             decoration: BoxDecoration(

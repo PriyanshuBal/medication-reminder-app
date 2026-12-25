@@ -159,6 +159,24 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
     });
   }
 
+  Future<void> _editReminderTime(DoseTime existing) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: existing.toTimeOfDay(),
+    );
+    if (picked == null) return;
+    final updated = DoseTime.fromTimeOfDay(picked);
+    if (updated == existing) return;
+    setState(() {
+      final next = [..._times]..remove(existing);
+      if (!next.contains(updated)) {
+        next.add(updated);
+      }
+      next.sort((a, b) => a.totalMinutes.compareTo(b.totalMinutes));
+      _times = next;
+    });
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     if (_times.isEmpty) {
@@ -587,11 +605,21 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
                     children: [
                       for (final time in _times)
                         InputChip(
-                          avatar: const Icon(Icons.schedule_rounded, size: 16),
+                          isEnabled: true,
+                          avatar: Icon(
+                            Icons.schedule_rounded,
+                            size: 16,
+                            color: theme.colorScheme.primary,
+                          ),
                           label: Text(
                             time.toFormattedString(),
-                            style: AppTheme.monoStyle(context, fontSize: 12),
+                            style: AppTheme.monoStyle(
+                              context,
+                              fontSize: 12,
+                              color: theme.colorScheme.onSurface,
+                            ),
                           ),
+                          onPressed: () => _editReminderTime(time),
                           onDeleted: _times.length > 1
                               ? () => setState(() => _times.remove(time))
                               : null,

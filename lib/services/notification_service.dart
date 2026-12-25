@@ -127,6 +127,39 @@ class NotificationService {
     return tz.TZDateTime.from(target, tz.local);
   }
 
+  /// Computes all upcoming local wall-clock alarm instants for [medication]
+  /// across the next [horizonDays] days, strictly honoring `startDate`,
+  /// `endDate`, `recurrence` (`daily`, `weekly`, `every_n_days`), and
+  /// `daysOfWeek`.
+  static List<({DateTime date, DoseTime time, tz.TZDateTime scheduled})>
+      nextAlarmDateTimesForMedication({
+    required Medication medication,
+    int horizonDays = 14,
+    DateTime? nowOverride,
+  }) {
+    if (!medication.isActive) return const [];
+    final now = nowOverride ?? DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final results =
+        <({DateTime date, DoseTime time, tz.TZDateTime scheduled})>[];
+
+    for (var offset = 0; offset <= horizonDays; offset++) {
+      final day = today.add(Duration(days: offset));
+      if (!medication.isScheduledOn(day)) continue;
+      for (final time in medication.scheduleTimes) {
+        final candidate =
+            DateTime(day.year, day.month, day.day, time.hour, time.minute);
+        if (!candidate.isAfter(now)) continue;
+        results.add((
+          date: day,
+          time: time,
+          scheduled: tz.TZDateTime.from(candidate, tz.local),
+        ));
+      }
+    }
+    return results;
+  }
+
   /// Returns how many alarms are currently registered with Android's AlarmManager.
   Future<int> getPendingAlarmCount() async {
     if (kIsWeb || !_initialized) return 0;
@@ -316,6 +349,17 @@ class NotificationService {
     return base.abs() % 2147483647;
   }
 
+  int _notificationIdForDate(
+    String medicationId,
+    DoseTime time,
+    DateTime date,
+  ) {
+    final dateKey =
+        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final base = '${medicationId}_${time.toKey()}_$dateKey'.hashCode;
+    return base.abs() % 2147483647;
+  }
+
   Future<bool> showImmediateNotification({
     required int id,
     required String title,
@@ -495,12 +539,44 @@ class NotificationService {
     try {
       final scheduleMode = await _androidScheduleMode();
       final body = _buildReminderBody(medication);
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final effectiveStart = medication.startDate ?? medication.createdAt;
+      final startOnly = DateTime(
+        effectiveStart.year,
+        effectiveStart.month,
+        effectiveStart.day,
+      );
+      final hasBoundedWindow =
+          medication.endDate != null || startOnly.isAfter(today);
+
+      if (medication.recurrence == RecurrenceType.everyNDays ||
+          hasBoundedWindow) {
+        final occurrences = nextAlarmDateTimesForMedication(
+          medication: medication,
+          horizonDays: 14,
+          nowOverride: now,
+        );
+        for (final occ in occurrences) {
+          await _plugin.zonedSchedule(
+            id: _notificationIdForDate(medication.id, occ.time, occ.date),
+            title: 'Medication Reminder',
+            body: body,
+            scheduledDate: occ.scheduled,
+            notificationDetails: _alarmDetails(insistent: true),
+            androidScheduleMode: scheduleMode,
+            payload: medication.id,
+          );
+        }
+        return;
+      }
+
       for (final time in medication.scheduleTimes) {
         if (medication.recurrence == RecurrenceType.daily ||
             (medication.recurrence == RecurrenceType.weekly &&
                 (medication.daysOfWeek.isEmpty ||
                     medication.daysOfWeek.length == 7))) {
-          final scheduled = nextAlarmDateTime(time: time);
+          final scheduled = nextAlarmDateTime(time: time, nowOverride: now);
           // Privacy: never log medication names or scheduled times.
           await _plugin.zonedSchedule(
             id: _notificationId(medication.id, time),
@@ -512,21 +588,13 @@ class NotificationService {
             matchDateTimeComponents: DateTimeComponents.time,
             payload: medication.id,
           );
-        } else if (medication.recurrence == RecurrenceType.everyNDays) {
-          // Schedule next occurrence; subsequent occurrences refresh on app open.
-          final scheduled = nextAlarmDateTime(time: time);
-          await _plugin.zonedSchedule(
-            id: _notificationId(medication.id, time),
-            title: 'Medication Reminder',
-            body: body,
-            scheduledDate: scheduled,
-            notificationDetails: _alarmDetails(insistent: true),
-            androidScheduleMode: scheduleMode,
-            payload: medication.id,
-          );
         } else {
           for (final weekday in medication.daysOfWeek) {
-            final scheduled = nextAlarmDateTime(time: time, weekday: weekday);
+            final scheduled = nextAlarmDateTime(
+              time: time,
+              weekday: weekday,
+              nowOverride: now,
+            );
             await _plugin.zonedSchedule(
               id: _notificationId(medication.id, time, weekday: weekday),
               title: 'Medication Reminder',
@@ -549,11 +617,22 @@ class NotificationService {
     _cancelWebTimers(medication.id);
     if (!_initialized || kIsWeb) return;
     try {
+      final today = DateTime.now();
+      final baseDay = DateTime(today.year, today.month, today.day);
       for (final time in medication.scheduleTimes) {
         await _plugin.cancel(id: _notificationId(medication.id, time));
         for (var weekday = 1; weekday <= 7; weekday++) {
           await _plugin.cancel(
             id: _notificationId(medication.id, time, weekday: weekday),
+          );
+        }
+        for (var offset = -1; offset <= 30; offset++) {
+          await _plugin.cancel(
+            id: _notificationIdForDate(
+              medication.id,
+              time,
+              baseDay.add(Duration(days: offset)),
+            ),
           );
         }
       }

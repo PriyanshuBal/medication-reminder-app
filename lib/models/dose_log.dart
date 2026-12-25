@@ -11,8 +11,9 @@ enum DoseStatus {
   final String key;
 
   static DoseStatus fromKey(String? key) {
+    final normalized = key?.trim().toLowerCase();
     return DoseStatus.values.firstWhere(
-      (s) => s.key == key,
+      (s) => s.key == normalized,
       orElse: () => DoseStatus.pending,
     );
   }
@@ -56,16 +57,21 @@ class DoseLog {
   }
 
   factory DoseLog.fromJson(Map<String, dynamic> json) {
+    final parsedScheduled =
+        DateTime.tryParse(json['scheduledDateTime'] as String? ?? '')
+                ?.toLocal() ??
+            DateTime.now();
+    final medId = json['medicationId'] as String? ?? '';
+    final rawId = json['id'] as String? ?? '';
     return DoseLog(
-      id: json['id'] as String? ?? '',
-      medicationId: json['medicationId'] as String? ?? '',
-      scheduledDateTime:
-          DateTime.tryParse(json['scheduledDateTime'] as String? ?? '') ??
-              DateTime.now(),
+      id: rawId.isNotEmpty ? rawId : buildId(medId, parsedScheduled),
+      medicationId: medId,
+      scheduledDateTime: parsedScheduled,
       status: DoseStatus.fromKey(json['status'] as String?),
       actionDateTime:
-          DateTime.tryParse(json['actionDateTime'] as String? ?? ''),
-      snoozedUntil: DateTime.tryParse(json['snoozedUntil'] as String? ?? ''),
+          DateTime.tryParse(json['actionDateTime'] as String? ?? '')?.toLocal(),
+      snoozedUntil:
+          DateTime.tryParse(json['snoozedUntil'] as String? ?? '')?.toLocal(),
     );
   }
 }

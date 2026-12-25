@@ -290,7 +290,14 @@ class MedicationController extends ChangeNotifier {
     );
 
     _medications = await _repository.loadMedications();
-    _doseLogs = await _repository.loadDoseLogs();
+    final loadedLogs = await _repository.loadDoseLogs();
+    // Normalize any persisted dose log keys to local wall-clock YYYY-MM-DD_HH:mm
+    // so previously taken doses always match and never falsely display OVERDUE.
+    _doseLogs = {
+      for (final log in loadedLogs.values)
+        DoseLog.buildId(log.medicationId, log.scheduledDateTime.toLocal()):
+            log,
+    };
     _schedules = await _repository.loadSchedules();
     _auditEvents = await _repository.loadAuditEvents();
     _shareGrants = await _repository.loadShareGrants();
@@ -520,12 +527,27 @@ class MedicationController extends ChangeNotifier {
           time.minute,
         );
         final id = DoseLog.buildId(med.id, scheduled);
+        var matchedLog = _doseLogs[id];
+        if (matchedLog == null) {
+          for (final log in _doseLogs.values) {
+            final logLocal = log.scheduledDateTime.toLocal();
+            if (log.medicationId == med.id &&
+                logLocal.year == scheduled.year &&
+                logLocal.month == scheduled.month &&
+                logLocal.day == scheduled.day &&
+                logLocal.hour == scheduled.hour &&
+                logLocal.minute == scheduled.minute) {
+              matchedLog = log;
+              break;
+            }
+          }
+        }
         doses.add(
           ScheduledDose(
             medication: med,
             doseTime: time,
             scheduledDateTime: scheduled,
-            log: _doseLogs[id],
+            log: matchedLog,
           ),
         );
       }

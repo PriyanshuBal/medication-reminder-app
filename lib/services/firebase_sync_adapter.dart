@@ -279,7 +279,7 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
     StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? logsSub;
 
     void emitIfReady() {
-      if (!ctrl.isClosed && (medsReady || logsReady)) {
+      if (!ctrl.isClosed && medsReady && logsReady) {
         ctrl.add((medications: latestMeds, doseLogs: latestLogs));
       }
     }
@@ -335,6 +335,69 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
         .doc(uid)
         .collection('medications')
         .doc(medicationId)
+        .delete();
+  }
+
+  @override
+  Future<void> upsertRemoteMedication(Medication medication) async {
+    final uid = currentUserId;
+    if (!_configured || uid == null) return;
+    final ref = _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('medications')
+        .doc(medication.id);
+    final existing = await ref.get();
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final data = medication.toJson()
+      ..['ownerId'] = uid
+      ..['createdAt'] = existing.exists &&
+              existing.data()?.containsKey('createdAt') == true
+          ? existing.data()!['createdAt']
+          : medication.createdAt.toUtc().toIso8601String()
+      ..['updatedAt'] = nowIso;
+    if (medication.startDate != null) {
+      data['startDate'] = medication.startDate!.toUtc().toIso8601String();
+    }
+    if (medication.endDate != null) {
+      data['endDate'] = medication.endDate!.toUtc().toIso8601String();
+    }
+    await ref.set(data, SetOptions(merge: true));
+  }
+
+  @override
+  Future<void> upsertRemoteDoseLog(DoseLog doseLog) async {
+    final uid = currentUserId;
+    if (!_configured || uid == null) return;
+    final ref = _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('dose_logs')
+        .doc(doseLog.id);
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final data = doseLog.toJson()
+      ..['scheduledDateTime'] =
+          doseLog.scheduledDateTime.toUtc().toIso8601String()
+      ..['updatedAt'] = nowIso;
+    if (doseLog.actionDateTime != null) {
+      data['actionDateTime'] =
+          doseLog.actionDateTime!.toUtc().toIso8601String();
+    }
+    if (doseLog.snoozedUntil != null) {
+      data['snoozedUntil'] = doseLog.snoozedUntil!.toUtc().toIso8601String();
+    }
+    await ref.set(data, SetOptions(merge: true));
+  }
+
+  @override
+  Future<void> deleteRemoteDoseLog(String doseLogId) async {
+    final uid = currentUserId;
+    if (!_configured || uid == null) return;
+    await _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('dose_logs')
+        .doc(doseLogId)
         .delete();
   }
 

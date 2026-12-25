@@ -52,8 +52,12 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
         ? (meds.where((m) => m.id == _selectedMedId).firstOrNull ?? meds.first)
         : null;
 
-    final listScroll = CustomScrollView(
-      slivers: [
+    final listScroll = RefreshIndicator(
+      color: theme.colorScheme.primary,
+      onRefresh: () => controller.fullSync(),
+      child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 12, 6),
@@ -321,6 +325,7 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
             ),
           ),
       ],
+      ),
     );
 
     if (!isExpanded || selectedMed == null) {

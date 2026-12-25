@@ -90,21 +90,26 @@ class MedicationController extends ChangeNotifier {
         if (_applyingRemoteSnapshot) return;
         _applyingRemoteSnapshot = true;
         try {
-          if (remote.medications.isNotEmpty) {
-            final medMap = {for (final m in _medications) m.id: m};
-            for (final m in remote.medications) {
-              medMap[m.id] = m;
+          // Mirror authoritative Firestore state so adds, edits, deletes,
+          // and dose-log UNDOs reflect instantaneously across all devices.
+          final previousMeds = _medications;
+          _medications = remote.medications;
+          _doseLogs = Map<String, DoseLog>.from(remote.doseLogs);
+          await _repository.saveMedications(_medications);
+          await _repository.saveDoseLogs(_doseLogs);
+
+          // Cancel alarms for removed meds & reschedule active meds.
+          final remoteIds = _medications.map((m) => m.id).toSet();
+          for (final oldMed in previousMeds) {
+            if (!remoteIds.contains(oldMed.id)) {
+              await _notifications.cancelForMedication(oldMed);
             }
-            _medications = medMap.values.toList();
-            await _repository.saveMedications(_medications);
-          }
-          if (remote.doseLogs.isNotEmpty) {
-            _doseLogs = {..._doseLogs, ...remote.doseLogs};
-            await _repository.saveDoseLogs(_doseLogs);
           }
           for (final med in _medications) {
             if (med.isActive) {
               await _notifications.rescheduleForMedication(med);
+            } else {
+              await _notifications.cancelForMedication(med);
             }
           }
           _syncState = SyncState.synced;
@@ -124,19 +129,30 @@ class MedicationController extends ChangeNotifier {
     );
   }
 
-  Future<void> _autoPushIfSignedIn() async {
-    if (!isSignedInWithAccount || _applyingRemoteSnapshot) return;
+  /// Triggered by pull-to-refresh on Today, Medications, and History screens.
+  /// Pushes local edits, pulls latest authoritative state, and refreshes alarms.
+  Future<void> fullSync() async {
+    if (!isSignedInWithAccount) {
+      notifyListeners();
+      return;
+    }
+    _syncState = SyncState.syncing;
+    _lastSyncError = null;
+    notifyListeners();
     try {
       await _cloudSync.pushSnapshot(
         medications: _medications,
         doseLogs: _doseLogs,
         themeMode: isDarkMode ? 'dark' : 'light',
       );
+      await pullFromCloud(merge: false);
       _syncState = SyncState.synced;
     } catch (e) {
-      debugPrint('Auto cloud push failed: $e');
       _syncState = SyncState.error;
       _lastSyncError = e.toString();
+      rethrow;
+    } finally {
+      notifyListeners();
     }
   }
 
@@ -244,7 +260,30 @@ class MedicationController extends ChangeNotifier {
 
   Future<void> signOut() async {
     _stopRealtimeSync();
+    // Cancel all local alarms belonging to the signing-out user.
+    for (final med in _medications) {
+      await _notifications.cancelForMedication(med);
+    }
     await _cloudSync.signOut();
+
+    // Immediately wipe all in-memory and cached user data so nothing from the
+    // previous session remains visible after logout.
+    _medications = [];
+    _doseLogs = {};
+    _schedules = [];
+    _doseEvents = [];
+    _auditEvents = [];
+    _shareGrants = [];
+    _consentRecords = [];
+    await _repository.saveMedications(const []);
+    await _repository.saveDoseLogs(const {});
+    await _repository.saveSchedules(const []);
+    await _repository.saveDoseEvents(const []);
+    await _repository.saveAuditEvents(const []);
+    await _repository.saveShareGrants(const []);
+    await _repository.saveConsentRecords(const []);
+    await _repository.purgeCaregiverCache();
+
     _hasChosenGuest = false;
     await _repository.setChosenGuest(false);
     _syncState = SyncState.localOnly;
@@ -801,8 +840,14 @@ class MedicationController extends ChangeNotifier {
     if (med.isActive) {
       await _notifications.rescheduleForMedication(med);
     }
-    await _autoPushIfSignedIn();
     notifyListeners();
+    if (isSignedInWithAccount && !_applyingRemoteSnapshot) {
+      unawaited(
+        _cloudSync.upsertRemoteMedication(med).catchError((Object e) {
+          debugPrint('Remote med upsert failed: $e');
+        }),
+      );
+    }
   }
 
   Future<void> updateMedication(Medication updated) async {
@@ -820,8 +865,14 @@ class MedicationController extends ChangeNotifier {
     if (updated.isActive) {
       await _notifications.rescheduleForMedication(updated);
     }
-    await _autoPushIfSignedIn();
     notifyListeners();
+    if (isSignedInWithAccount && !_applyingRemoteSnapshot) {
+      unawaited(
+        _cloudSync.upsertRemoteMedication(updated).catchError((Object e) {
+          debugPrint('Remote med update failed: $e');
+        }),
+      );
+    }
   }
 
   Future<void> deleteMedication(String id) async {
@@ -908,8 +959,34 @@ class MedicationController extends ChangeNotifier {
     }
 
     await _repository.saveDoseLogs(_doseLogs);
-    await _autoPushIfSignedIn();
     notifyListeners();
+
+    if (isSignedInWithAccount && !_applyingRemoteSnapshot) {
+      if (newStatus == DoseStatus.pending) {
+        unawaited(
+          _cloudSync.deleteRemoteDoseLog(dose.id).catchError((Object e) {
+            debugPrint('Remote dose undo delete failed: $e');
+          }),
+        );
+      } else {
+        final savedLog = _doseLogs[dose.id];
+        if (savedLog != null) {
+          unawaited(
+            _cloudSync.upsertRemoteDoseLog(savedLog).catchError((Object e) {
+              debugPrint('Remote dose upsert failed: $e');
+            }),
+          );
+        }
+      }
+      if (medIndex != -1) {
+        final updatedMed = _medications[medIndex];
+        unawaited(
+          _cloudSync.upsertRemoteMedication(updatedMed).catchError((Object e) {
+            debugPrint('Remote stock update failed: $e');
+          }),
+        );
+      }
+    }
   }
 
   DayAdherenceSummary getSummaryForDate(DateTime date) {

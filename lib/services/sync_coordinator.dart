@@ -58,6 +58,15 @@ abstract class CloudSyncAdapter {
   /// Deletes a single medication document from the user's cloud collection.
   Future<void> deleteRemoteMedication(String medicationId);
 
+  /// Fast single-doc upsert for a medication (avoids full snapshot reads).
+  Future<void> upsertRemoteMedication(Medication medication);
+
+  /// Fast single-doc upsert for a dose log (makes Taken/Skip/Snooze instant).
+  Future<void> upsertRemoteDoseLog(DoseLog doseLog);
+
+  /// Fast single-doc delete for a dose log (propagates UNDO across devices).
+  Future<void> deleteRemoteDoseLog(String doseLogId);
+
   /// Publishes a newly created caregiver invite & single-use lookup hash.
   Future<void> publishShareGrant({
     required ShareGrant grant,
@@ -154,6 +163,15 @@ class UnconfiguredCloudSyncAdapter implements CloudSyncAdapter {
 
   @override
   Future<void> deleteRemoteMedication(String medicationId) async {}
+
+  @override
+  Future<void> upsertRemoteMedication(Medication medication) async {}
+
+  @override
+  Future<void> upsertRemoteDoseLog(DoseLog doseLog) async {}
+
+  @override
+  Future<void> deleteRemoteDoseLog(String doseLogId) async {}
 
   @override
   Future<void> publishShareGrant({

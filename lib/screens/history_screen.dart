@@ -197,8 +197,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     return AdaptiveContentContainer(
       maxWidth: AdaptiveBreakpoints.dashboardMaxWidth,
-      child: CustomScrollView(
-        slivers: [
+      child: RefreshIndicator(
+        color: theme.colorScheme.primary,
+        onRefresh: () => controller.fullSync(),
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
@@ -323,6 +327,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               ),
             ),
         ],
+        ),
       ),
     );
   }

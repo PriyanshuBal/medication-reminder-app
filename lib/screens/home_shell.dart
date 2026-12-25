@@ -96,16 +96,8 @@ class _HomeShellState extends State<HomeShell> {
 
   void _handleNotificationTap(String medicationId) {
     if (!mounted) return;
-    final controller = context.read<MedicationController>();
-    final med = controller.medications
-        .where((m) => m.id == medicationId)
-        .firstOrNull;
-    if (med != null) {
-      setState(() => _selectedIndex = 1);
-      _openForm(existing: med);
-    } else {
-      setState(() => _selectedIndex = 0);
-    }
+    // Open the app normally on the Today dashboard (never jump directly to edit).
+    setState(() => _selectedIndex = 0);
   }
 
   void _openForm({Medication? existing}) {

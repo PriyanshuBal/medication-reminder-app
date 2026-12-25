@@ -51,8 +51,12 @@ class TodayScreen extends StatelessWidget {
 
     return AdaptiveContentContainer(
       maxWidth: AdaptiveBreakpoints.dashboardMaxWidth,
-      child: CustomScrollView(
-      slivers: [
+      child: RefreshIndicator(
+        color: theme.colorScheme.primary,
+        onRefresh: () => controller.fullSync(),
+        child: CustomScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
         SliverToBoxAdapter(
           child: Padding(
             padding: EdgeInsets.fromLTRB(
@@ -442,6 +446,7 @@ class TodayScreen extends StatelessWidget {
           const SliverToBoxAdapter(child: SizedBox(height: 96)),
         ],
       ],
+      ),
       ),
     );
   }

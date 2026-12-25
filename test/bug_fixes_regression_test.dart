@@ -170,4 +170,41 @@ void main() {
     expect(chip.isEnabled, isTrue);
     expect(chip.onPressed, isNotNull);
   });
+
+  test('signOut wipes all in-memory and persisted user data', () async {
+    final storage = StorageService();
+    final controller = MedicationController(storageService: storage);
+    await controller.initialize();
+
+    await controller.addMedication(
+      Medication(
+        id: '',
+        name: 'Private Med',
+        dosage: '10',
+        unit: 'mg',
+        form: MedicationForm.tablet,
+        instructions: '',
+        colorValue: 0xFF00E5FF,
+        stockCount: 15,
+        lowStockThreshold: 5,
+        scheduleTimes: const [DoseTime(hour: 8, minute: 0)],
+        daysOfWeek: const [],
+        isActive: true,
+        notes: '',
+        createdAt: DateTime.now(),
+      ),
+    );
+    expect(controller.medications.length, 1);
+
+    await controller.signOut();
+
+    expect(controller.medications, isEmpty);
+    expect(controller.schedules, isEmpty);
+    expect(controller.doseEvents, isEmpty);
+    expect(controller.shareGrants, isEmpty);
+    expect(controller.consentRecords, isEmpty);
+    expect(controller.auditEvents, isEmpty);
+    expect(await storage.loadMedications(), isEmpty);
+    expect(await storage.loadDoseLogs(), isEmpty);
+  });
 }

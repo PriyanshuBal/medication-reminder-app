@@ -313,6 +313,7 @@ class NotificationService {
       enableVibration: true,
       vibrationPattern: Int64List.fromList([0, 600, 300, 600, 300, 600]),
       fullScreenIntent: true,
+      visibility: NotificationVisibility.public,
       autoCancel: true,
       additionalFlags: insistent ? Int32List.fromList([_flagInsistent]) : null,
       actions: const [

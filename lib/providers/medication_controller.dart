@@ -408,6 +408,8 @@ class MedicationController extends ChangeNotifier {
 
   /// Creates an explicit caregiver invitation grant and returns the single-use
   /// token (valid for 72 hours). Sharing is strictly off by default.
+  /// When Firebase is connected, also publishes the invite to Firestore so a
+  /// second phone can redeem it with the code.
   Future<({ShareGrant grant, String oneTimeToken})> createShareGrant({
     required String caregiverContact,
     required ShareScope scope,
@@ -423,8 +425,103 @@ class MedicationController extends ChangeNotifier {
     _consentRecords = [..._consentRecords, created.consent];
     await _repository.saveShareGrants(_shareGrants);
     await _repository.saveConsentRecords(_consentRecords);
+    if (_cloudSync.isConfigured) {
+      try {
+        await _cloudSync.publishShareGrant(
+          grant: created.grant,
+          consent: created.consent,
+        );
+      } catch (e) {
+        debugPrint('Remote invite publish skipped: $e');
+      }
+    }
     notifyListeners();
     return (grant: created.grant, oneTimeToken: created.oneTimeToken);
+  }
+
+  /// Redeems a single-use 72-hour invite code on the caregiver's device.
+  Future<ShareGrant> acceptShareInvite({required String oneTimeToken}) async {
+    final trimmed = oneTimeToken.trim();
+    if (trimmed.isEmpty) {
+      throw const ShareAuthorizationException(
+        'Enter the invite code shared by the medication owner.',
+        statusCode: 400,
+      );
+    }
+
+    ShareGrant activated;
+    if (_cloudSync.isConfigured) {
+      activated = await _cloudSync.redeemShareInvite(oneTimeToken: trimmed);
+    } else {
+      // Offline / local fallback for single-device testing.
+      final idx = _shareGrants.indexWhere(
+        (g) =>
+            g.status == ShareStatus.invited &&
+            g.inviteTokenHash == SharingService.hashToken(trimmed),
+      );
+      if (idx == -1) {
+        throw const ShareAuthorizationException(
+          'Invite code not found locally. Sign in with Firebase to redeem invites from another phone.',
+          statusCode: 404,
+        );
+      }
+      activated = _sharingService.acceptInvitation(
+        grant: _shareGrants[idx],
+        caregiverId: 'caregiver_$effectiveOwnerId',
+        oneTimeToken: trimmed,
+      );
+      final next = [..._shareGrants];
+      next[idx] = activated;
+      _shareGrants = next;
+      await _repository.saveShareGrants(_shareGrants);
+    }
+
+    notifyListeners();
+    return activated;
+  }
+
+  Future<List<ShareGrant>> fetchCaregiverGrants() async {
+    if (_cloudSync.isConfigured) {
+      try {
+        return await _cloudSync.fetchCaregiverGrants();
+      } catch (e) {
+        debugPrint('Failed to fetch caregiver grants: $e');
+      }
+    }
+    return _shareGrants
+        .where(
+          (g) =>
+              g.status == ShareStatus.active &&
+              (g.caregiverId == effectiveOwnerId ||
+                  g.caregiverId == 'caregiver_$effectiveOwnerId'),
+        )
+        .toList();
+  }
+
+  Future<({List<Medication> medications, List<DoseLog> doseLogs})>
+      fetchSharedDataForGrant(ShareGrant grant) async {
+    if (grant.status == ShareStatus.revoked) {
+      await _repository.purgeCaregiverCache();
+      throw const ShareAuthorizationException(
+        'Access revoked by the owner.',
+        statusCode: 403,
+      );
+    }
+    if (_cloudSync.isConfigured) {
+      return _cloudSync.fetchSharedDataForGrant(grant);
+    }
+    // Local demo fallback honoring exact scope permissions.
+    return (
+      medications: grant.scope == ShareScope.viewSchedule ||
+              (grant.scope == ShareScope.receiveMissedAlerts &&
+                  grant.includeMedNameInAlerts)
+          ? _medications
+          : const <Medication>[],
+      doseLogs: grant.scope == ShareScope.viewAdherence ||
+              grant.scope == ShareScope.receiveMissedAlerts
+          ? _doseLogs.values.toList()
+          : const <DoseLog>[],
+    );
   }
 
   /// Revokes a caregiver grant immediately, writes a [ConsentRecord], and
@@ -443,6 +540,16 @@ class MedicationController extends ChangeNotifier {
     await _repository.saveShareGrants(_shareGrants);
     await _repository.saveConsentRecords(_consentRecords);
     await _repository.purgeCaregiverCache();
+    if (_cloudSync.isConfigured) {
+      try {
+        await _cloudSync.revokeRemoteShareGrant(
+          grant: result.grant,
+          consent: result.consent,
+        );
+      } catch (e) {
+        debugPrint('Remote grant revoke skipped: $e');
+      }
+    }
     notifyListeners();
   }
 

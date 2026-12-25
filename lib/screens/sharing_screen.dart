@@ -8,6 +8,7 @@ import '../models/share_grant.dart';
 import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hud_components.dart';
+import 'caregiver_view_screen.dart';
 
 class SharingScreen extends StatefulWidget {
   const SharingScreen({super.key});
@@ -18,15 +19,71 @@ class SharingScreen extends StatefulWidget {
 
 class _SharingScreenState extends State<SharingScreen> {
   final _contactController = TextEditingController();
+  final _inviteCodeController = TextEditingController();
   ShareScope _selectedScope = ShareScope.viewSchedule;
   bool _includeMedNameInAlerts = false;
   bool _busy = false;
+  bool _acceptBusy = false;
   String? _lastCreatedToken;
+  List<ShareGrant> _sharedWithMe = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSharedWithMe();
+  }
 
   @override
   void dispose() {
     _contactController.dispose();
+    _inviteCodeController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadSharedWithMe() async {
+    final controller = context.read<MedicationController>();
+    final grants = await controller.fetchCaregiverGrants();
+    if (!mounted) return;
+    setState(() => _sharedWithMe = grants);
+  }
+
+  Future<void> _acceptInvite() async {
+    final code = _inviteCodeController.text.trim();
+    if (code.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Paste the one-time invite code first.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _acceptBusy = true);
+    try {
+      final controller = context.read<MedicationController>();
+      final grant = await controller.acceptShareInvite(oneTimeToken: code);
+      _inviteCodeController.clear();
+      await _loadSharedWithMe();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Invite accepted (${grant.scope.label}).'),
+        ),
+      );
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => CaregiverViewScreen(grant: grant),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _acceptBusy = false);
+    }
   }
 
   Future<void> _createInvite() async {
@@ -212,6 +269,106 @@ class _SharingScreenState extends State<SharingScreen> {
     ];
 
     final grantsSection = <Widget>[
+      const HudSectionHeader(title: 'Accept Invite Code (Caregiver)'),
+      const SizedBox(height: 10),
+      GlassHudCard(
+        accentColor: theme.colorScheme.secondary,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Have a 72-hour invite code from a family member? Paste it here to view only the scope they granted.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _inviteCodeController,
+              decoration: const InputDecoration(
+                labelText: 'One-time invite code',
+                hintText: 'Paste UUID invite code',
+                prefixIcon: Icon(Icons.vpn_key_outlined),
+              ),
+            ),
+            const SizedBox(height: 12),
+            AdaptiveFocusHover(
+              borderRadius: 12,
+              child: OutlinedButton.icon(
+                onPressed: _acceptBusy ? null : _acceptInvite,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: Size(0, minTapTarget),
+                ),
+                icon: _acceptBusy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check_circle_outline_rounded, size: 18),
+                label: const Text('ACCEPT INVITE'),
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (_sharedWithMe.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        HudSectionHeader(
+          title: 'Shared With Me',
+          counter: _sharedWithMe.length.toString().padLeft(2, '0'),
+        ),
+        const SizedBox(height: 10),
+        for (final shared in _sharedWithMe) ...[
+          GlassHudCard(
+            accentColor: AppTheme.statusTaken,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      shared.scope.label,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      'ACTIVE • READ-ONLY',
+                      style: AppTheme.hudLabelStyle(
+                        context,
+                        fontSize: 9.2,
+                        color: AppTheme.statusTaken,
+                      ),
+                    ),
+                  ],
+                ),
+                AdaptiveFocusHover(
+                  borderRadius: 12,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: Size(minTapTarget, minTapTarget),
+                    ),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CaregiverViewScreen(grant: shared),
+                      ),
+                    ),
+                    icon: const Icon(Icons.visibility_outlined, size: 16),
+                    label: const Text('OPEN'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+      const SizedBox(height: 20),
       HudSectionHeader(
         title: 'Active & Invited Grants',
         counter: activeGrants.length.toString().padLeft(2, '0'),

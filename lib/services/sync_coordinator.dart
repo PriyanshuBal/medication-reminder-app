@@ -1,5 +1,6 @@
 import '../models/dose_log.dart';
 import '../models/medication.dart';
+import '../models/share_grant.dart';
 
 enum SyncState {
   localOnly('LOCAL ONLY'),
@@ -49,6 +50,31 @@ abstract class CloudSyncAdapter {
   /// Pulls the authenticated user's cloud snapshot for recovery after reinstall.
   Future<({List<Medication> medications, Map<String, DoseLog> doseLogs})>
       pullSnapshot();
+
+  /// Publishes a newly created caregiver invite & single-use lookup hash.
+  Future<void> publishShareGrant({
+    required ShareGrant grant,
+    required ConsentRecord consent,
+  });
+
+  /// Redeems a single-use invite token on the caregiver's device.
+  Future<ShareGrant> redeemShareInvite({required String oneTimeToken});
+
+  /// Revokes a share grant remotely and appends a `revoked` consent record.
+  Future<void> revokeRemoteShareGrant({
+    required ShareGrant grant,
+    required ConsentRecord consent,
+  });
+
+  /// Lists grants where the signed-in user is the owner.
+  Future<List<ShareGrant>> fetchOwnedShareGrants();
+
+  /// Lists active grants where the signed-in user is the caregiver.
+  Future<List<ShareGrant>> fetchCaregiverGrants();
+
+  /// Fetches read-only shared data strictly permitted by [grant.scope].
+  Future<({List<Medication> medications, List<DoseLog> doseLogs})>
+      fetchSharedDataForGrant(ShareGrant grant);
 }
 
 /// Default offline-first adapter used until Firebase credentials are connected.
@@ -114,4 +140,33 @@ class UnconfiguredCloudSyncAdapter implements CloudSyncAdapter {
       throw StateError(
         'Cloud Firestore is not yet connected.',
       );
+
+  @override
+  Future<void> publishShareGrant({
+    required ShareGrant grant,
+    required ConsentRecord consent,
+  }) async {}
+
+  @override
+  Future<ShareGrant> redeemShareInvite({required String oneTimeToken}) =>
+      throw StateError(
+        'Cloud Firestore is not yet connected. Sign in with Firebase to redeem invites across devices.',
+      );
+
+  @override
+  Future<void> revokeRemoteShareGrant({
+    required ShareGrant grant,
+    required ConsentRecord consent,
+  }) async {}
+
+  @override
+  Future<List<ShareGrant>> fetchOwnedShareGrants() async => const [];
+
+  @override
+  Future<List<ShareGrant>> fetchCaregiverGrants() async => const [];
+
+  @override
+  Future<({List<Medication> medications, List<DoseLog> doseLogs})>
+      fetchSharedDataForGrant(ShareGrant grant) async =>
+          (medications: const <Medication>[], doseLogs: const <DoseLog>[]);
 }

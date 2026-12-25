@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../models/dose_log.dart';
 import '../models/medication.dart';
+import '../models/share_grant.dart';
+import 'sharing_service.dart';
 import 'sync_coordinator.dart';
 
 /// Production Firebase Auth + offline-first Cloud Firestore implementation of [CloudSyncAdapter].
@@ -212,5 +214,178 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
     }
 
     return (medications: medications, doseLogs: doseLogs);
+  }
+
+  @override
+  Future<void> publishShareGrant({
+    required ShareGrant grant,
+    required ConsentRecord consent,
+  }) async {
+    final uid = await ensureSession();
+    final batch = _firestore.batch();
+    final grantRef = _firestore.collection('share_grants').doc(grant.id);
+    batch.set(grantRef, grant.toJson(), SetOptions(merge: true));
+
+    final consentRef = _firestore.collection('consent_records').doc(consent.id);
+    batch.set(consentRef, consent.toJson());
+
+    final tokenHash = grant.inviteTokenHash;
+    if (tokenHash != null && tokenHash.length == 64) {
+      final lookupRef = _firestore.collection('invite_lookups').doc(tokenHash);
+      batch.set(lookupRef, {
+        'grant_id': grant.id,
+        'owner_id': uid,
+        'scope': grant.scope.key,
+        'expires_at': (grant.expiresAt ??
+                DateTime.now().toUtc().add(SharingService.inviteLifetime))
+            .toUtc()
+            .toIso8601String(),
+      });
+    }
+
+    await batch.commit();
+  }
+
+  @override
+  Future<ShareGrant> redeemShareInvite({required String oneTimeToken}) async {
+    final caregiverUid = await ensureSession();
+    final tokenHash = SharingService.hashToken(oneTimeToken);
+    final lookupRef = _firestore.collection('invite_lookups').doc(tokenHash);
+    final lookupSnap = await lookupRef.get();
+    if (!lookupSnap.exists || lookupSnap.data() == null) {
+      throw const ShareAuthorizationException(
+        'Invalid or already-used invite code.',
+        statusCode: 404,
+      );
+    }
+
+    final lookupData = lookupSnap.data()!;
+    final ownerId = lookupData['owner_id'] as String? ?? '';
+    if (ownerId.isEmpty) {
+      throw const ShareAuthorizationException('Invite record is incomplete.');
+    }
+    if (ownerId == caregiverUid) {
+      throw const ShareAuthorizationException(
+        'You cannot redeem your own invite code on the same account.',
+        statusCode: 400,
+      );
+    }
+
+    final expiresAt = DateTime.tryParse(
+      lookupData['expires_at'] as String? ?? '',
+    )?.toUtc();
+    final nowUtc = DateTime.now().toUtc();
+    if (expiresAt != null && nowUtc.isAfter(expiresAt)) {
+      await lookupRef.delete();
+      throw const ShareAuthorizationException(
+        'This invite code has expired (72-hour limit).',
+      );
+    }
+
+    final scope = ShareScope.fromKey(lookupData['scope'] as String?);
+    final deterministicId = '${ownerId}_$caregiverUid';
+    final activeGrantRef =
+        _firestore.collection('share_grants').doc(deterministicId);
+    final activeGrant = ShareGrant(
+      id: deterministicId,
+      ownerId: ownerId,
+      caregiverId: caregiverUid,
+      caregiverContactHash: SharingService.hashContact(caregiverUid),
+      scope: scope,
+      status: ShareStatus.active,
+      createdAt: nowUtc,
+      acceptedAt: nowUtc,
+      expiresAt: null,
+      inviteTokenHash: null,
+      includeMedNameInAlerts: false,
+    );
+
+    final batch = _firestore.batch();
+    batch.set(activeGrantRef, activeGrant.toJson());
+    batch.delete(lookupRef);
+    await batch.commit();
+    return activeGrant;
+  }
+
+  @override
+  Future<void> revokeRemoteShareGrant({
+    required ShareGrant grant,
+    required ConsentRecord consent,
+  }) async {
+    final batch = _firestore.batch();
+    final grantRef = _firestore.collection('share_grants').doc(grant.id);
+    batch.set(grantRef, grant.toJson(), SetOptions(merge: true));
+
+    final consentRef = _firestore.collection('consent_records').doc(consent.id);
+    batch.set(consentRef, consent.toJson());
+
+    // Also revoke the deterministic caregiver grant doc if a caregiver accepted.
+    if (grant.caregiverId != null && grant.caregiverId!.isNotEmpty) {
+      final detRef = _firestore
+          .collection('share_grants')
+          .doc('${grant.ownerId}_${grant.caregiverId}');
+      batch.set(
+        detRef,
+        {
+          'status': ShareStatus.revoked.key,
+          'revoked_at':
+              (grant.revokedAt ?? DateTime.now().toUtc()).toIso8601String(),
+        },
+        SetOptions(merge: true),
+      );
+    }
+
+    final tokenHash = grant.inviteTokenHash;
+    if (tokenHash != null && tokenHash.length == 64) {
+      batch.delete(_firestore.collection('invite_lookups').doc(tokenHash));
+    }
+
+    await batch.commit();
+  }
+
+  @override
+  Future<List<ShareGrant>> fetchOwnedShareGrants() async {
+    final uid = currentUserId;
+    if (uid == null) return const [];
+    final snap = await _firestore
+        .collection('share_grants')
+        .where('owner_id', isEqualTo: uid)
+        .get();
+    return snap.docs.map((d) => ShareGrant.fromJson(d.data())).toList();
+  }
+
+  @override
+  Future<List<ShareGrant>> fetchCaregiverGrants() async {
+    final uid = currentUserId;
+    if (uid == null) return const [];
+    final snap = await _firestore
+        .collection('share_grants')
+        .where('caregiver_id', isEqualTo: uid)
+        .where('status', isEqualTo: ShareStatus.active.key)
+        .get();
+    return snap.docs.map((d) => ShareGrant.fromJson(d.data())).toList();
+  }
+
+  @override
+  Future<({List<Medication> medications, List<DoseLog> doseLogs})>
+      fetchSharedDataForGrant(ShareGrant grant) async {
+    final ownerRef = _firestore.collection('users').doc(grant.ownerId);
+    final meds = <Medication>[];
+    final logs = <DoseLog>[];
+
+    if (grant.scope == ShareScope.viewSchedule ||
+        (grant.scope == ShareScope.receiveMissedAlerts &&
+            grant.includeMedNameInAlerts)) {
+      final medsSnap = await ownerRef.collection('medications').get();
+      meds.addAll(medsSnap.docs.map((d) => Medication.fromJson(d.data())));
+    }
+
+    if (grant.scope == ShareScope.viewAdherence ||
+        grant.scope == ShareScope.receiveMissedAlerts) {
+      final logsSnap = await ownerRef.collection('dose_logs').get();
+      logs.addAll(logsSnap.docs.map((d) => DoseLog.fromJson(d.data())));
+    }
+
+    return (medications: meds, doseLogs: logs);
   }
 }

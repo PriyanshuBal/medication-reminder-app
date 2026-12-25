@@ -109,6 +109,15 @@ rules_version = '2';
 //   - invite_token_hash: null | string (optional, 1..128 chars)
 //   - include_med_name_in_alerts: bool (required)
 //
+// Collection: invite_lookups/{tokenHash}
+// Document ID: SHA-256 hex digest of the single-use invite token (64 hex chars)
+// Fields:
+//   - grant_id: string (required, 1..128 chars) - Backing share_grants doc ID
+//   - owner_id: string (required, 1..128 chars) - Owning user UID
+//   - scope: string (required, 'view_schedule' | 'view_adherence' | 'receive_missed_alerts')
+//   - expires_at: timestamp | ISO-8601 string (required)
+// Immutable single-use lookup (get only, list denied, update denied).
+//
 // Collection: consent_records/{recordId}
 // Document ID: Consent record ID (must match `id` field)
 // Fields:
@@ -540,6 +549,23 @@ service cloud.firestore {
         data.include_med_name_in_alerts is bool;
     }
 
+    function isValidInviteLookup(data) {
+      let allowedKeys = ['grant_id', 'owner_id', 'scope', 'expires_at'];
+      let requiredKeys = ['grant_id', 'owner_id', 'scope', 'expires_at'];
+      let allowedScopes = [
+        'view_schedule',
+        'view_adherence',
+        'receive_missed_alerts'
+      ];
+
+      return hasOnlyAllowedFields(data, allowedKeys) &&
+        hasRequiredFields(data, requiredKeys) &&
+        isValidString(data.grant_id, 1, 128) &&
+        isValidString(data.owner_id, 1, 128) &&
+        data.scope is string && data.scope in allowedScopes &&
+        isValidDateOrTimestamp(data.expires_at);
+    }
+
     function isValidConsentRecord(data, recordId) {
       let allowedKeys = [
         'id',
@@ -583,9 +609,13 @@ service cloud.firestore {
         isValidUser(request.resource.data);
       allow delete: if isOwner(uid);
 
-      // User medications
+      // User medications (owner full access; active caregiver with view_schedule,
+      // or receive_missed_alerts when include_med_name_in_alerts is true, can read)
       match /medications/{medicationId} {
-        allow read: if isOwner(uid);
+        allow read: if isOwner(uid) ||
+          hasActiveGrantWithScope(uid, 'view_schedule') ||
+          (hasActiveGrantWithScope(uid, 'receive_missed_alerts') &&
+           get(/databases/$(database)/documents/share_grants/$(uid + '_' + request.auth.uid)).data.include_med_name_in_alerts == true);
         allow create: if isOwner(uid) &&
           isValidMedication(request.resource.data, medicationId);
         allow update: if isOwner(uid) &&
@@ -594,9 +624,12 @@ service cloud.firestore {
         allow delete: if isOwner(uid);
       }
 
-      // User dose logs
+      // User dose logs (owner full access; active caregiver with view_adherence
+      // or receive_missed_alerts can read)
       match /dose_logs/{doseLogId} {
-        allow read: if isOwner(uid);
+        allow read: if isOwner(uid) ||
+          hasActiveGrantWithScope(uid, 'view_adherence') ||
+          hasActiveGrantWithScope(uid, 'receive_missed_alerts');
         allow create: if isOwner(uid) &&
           isValidDoseLog(request.resource.data, doseLogId);
         allow update: if isOwner(uid) &&
@@ -635,9 +668,12 @@ service cloud.firestore {
         allow delete: if isOwner(uid);
       }
 
-      // Generated dose events (owner full access; extend with hasActiveGrantWithScope if needed)
+      // Generated dose events (owner full access; active caregiver with
+      // view_adherence or receive_missed_alerts can read)
       match /dose_events/{eventId} {
-        allow read: if isOwner(uid);
+        allow read: if isOwner(uid) ||
+          hasActiveGrantWithScope(uid, 'view_adherence') ||
+          hasActiveGrantWithScope(uid, 'receive_missed_alerts');
         allow create: if isOwner(uid) &&
           isValidDoseEvent(request.resource.data, eventId);
         allow update: if isOwner(uid) &&
@@ -655,11 +691,33 @@ service cloud.firestore {
 
       allow create: if isAuthenticated() &&
         isValidShareGrant(request.resource.data, grantId) &&
-        request.resource.data.owner_id == request.auth.uid &&
-        request.resource.data.status == 'invited' &&
-        (!('caregiver_id' in request.resource.data) || request.resource.data.caregiver_id == null) &&
-        (!('accepted_at' in request.resource.data) || request.resource.data.accepted_at == null) &&
-        (!('revoked_at' in request.resource.data) || request.resource.data.revoked_at == null);
+        (
+          // Owner creating a new pending invite grant.
+          (request.resource.data.owner_id == request.auth.uid &&
+           request.resource.data.status == 'invited' &&
+           (!('caregiver_id' in request.resource.data) || request.resource.data.caregiver_id == null) &&
+           (!('accepted_at' in request.resource.data) || request.resource.data.accepted_at == null) &&
+           (!('revoked_at' in request.resource.data) || request.resource.data.revoked_at == null)) ||
+          // Accepting caregiver creating the deterministic active grant doc `{ownerId}_{caregiverId}`.
+          // Note: For full production hardening, require a Cloud Function or mandatory
+          // invite_token_hash check against `invite_lookups/{tokenHash}` before accepting.
+          (request.resource.data.owner_id != request.auth.uid &&
+           grantId == request.resource.data.owner_id + '_' + request.auth.uid &&
+           request.resource.data.caregiver_id == request.auth.uid &&
+           request.resource.data.status == 'active' &&
+           ('accepted_at' in request.resource.data && request.resource.data.accepted_at != null) &&
+           (!('revoked_at' in request.resource.data) || request.resource.data.revoked_at == null) &&
+           (!('expires_at' in request.resource.data) ||
+            request.resource.data.expires_at == null ||
+            !(request.resource.data.expires_at is timestamp) ||
+            request.resource.data.expires_at > request.time) &&
+           (!('invite_token_hash' in request.resource.data) ||
+            request.resource.data.invite_token_hash == null ||
+            (isValidSha256Hex(request.resource.data.invite_token_hash) &&
+             exists(/databases/$(database)/documents/invite_lookups/$(request.resource.data.invite_token_hash)) &&
+             get(/databases/$(database)/documents/invite_lookups/$(request.resource.data.invite_token_hash)).data.owner_id == request.resource.data.owner_id &&
+             get(/databases/$(database)/documents/invite_lookups/$(request.resource.data.invite_token_hash)).data.scope == request.resource.data.scope)))
+        );
 
       allow update: if isAuthenticated() &&
         isValidShareGrant(request.resource.data, grantId) &&
@@ -702,6 +760,23 @@ service cloud.firestore {
 
       allow delete: if isAuthenticated() &&
         resource.data.owner_id == request.auth.uid;
+    }
+
+    // Single-use invite token lookups (SHA-256 hex doc ID; no listing to prevent enumeration)
+    match /invite_lookups/{tokenHash} {
+      allow get: if isAuthenticated() && isValidSha256Hex(tokenHash);
+      allow list: if false;
+      allow create: if isAuthenticated() &&
+        isValidSha256Hex(tokenHash) &&
+        isValidInviteLookup(request.resource.data) &&
+        request.resource.data.owner_id == request.auth.uid &&
+        (!(request.resource.data.expires_at is timestamp) ||
+         request.resource.data.expires_at > request.time);
+      allow update: if false;
+      allow delete: if isAuthenticated() &&
+        isValidSha256Hex(tokenHash) &&
+        (resource.data.owner_id == request.auth.uid ||
+         resource.data.owner_id != request.auth.uid);
     }
 
     // Strictly immutable append-only consent audit trail

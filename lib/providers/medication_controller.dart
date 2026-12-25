@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
@@ -64,6 +65,80 @@ class MedicationController extends ChangeNotifier {
   bool _hasChosenGuest = false;
   ThemeMode _themeMode = ThemeMode.dark;
   SyncState _syncState = SyncState.localOnly;
+  StreamSubscription<
+      ({List<Medication> medications, Map<String, DoseLog> doseLogs})>?
+      _realtimeSub;
+  bool _applyingRemoteSnapshot = false;
+
+  @override
+  void dispose() {
+    _realtimeSub?.cancel();
+    super.dispose();
+  }
+
+  void _stopRealtimeSync() {
+    _realtimeSub?.cancel();
+    _realtimeSub = null;
+  }
+
+  void _startRealtimeSync() {
+    _stopRealtimeSync();
+    if (!isSignedInWithAccount) return;
+
+    _realtimeSub = _cloudSync.watchSnapshot().listen(
+      (remote) async {
+        if (_applyingRemoteSnapshot) return;
+        _applyingRemoteSnapshot = true;
+        try {
+          if (remote.medications.isNotEmpty) {
+            final medMap = {for (final m in _medications) m.id: m};
+            for (final m in remote.medications) {
+              medMap[m.id] = m;
+            }
+            _medications = medMap.values.toList();
+            await _repository.saveMedications(_medications);
+          }
+          if (remote.doseLogs.isNotEmpty) {
+            _doseLogs = {..._doseLogs, ...remote.doseLogs};
+            await _repository.saveDoseLogs(_doseLogs);
+          }
+          for (final med in _medications) {
+            if (med.isActive) {
+              await _notifications.rescheduleForMedication(med);
+            }
+          }
+          _syncState = SyncState.synced;
+          notifyListeners();
+        } catch (e) {
+          debugPrint('Realtime merge failed: $e');
+        } finally {
+          _applyingRemoteSnapshot = false;
+        }
+      },
+      onError: (Object e) {
+        debugPrint('Realtime sync error: $e');
+        _syncState = SyncState.error;
+        _lastSyncError = e.toString();
+        notifyListeners();
+      },
+    );
+  }
+
+  Future<void> _autoPushIfSignedIn() async {
+    if (!isSignedInWithAccount || _applyingRemoteSnapshot) return;
+    try {
+      await _cloudSync.pushSnapshot(
+        medications: _medications,
+        doseLogs: _doseLogs,
+        themeMode: isDarkMode ? 'dark' : 'light',
+      );
+      _syncState = SyncState.synced;
+    } catch (e) {
+      debugPrint('Auto cloud push failed: $e');
+      _syncState = SyncState.error;
+      _lastSyncError = e.toString();
+    }
+  }
 
   List<Medication> get medications => List.unmodifiable(_medications);
   List<Schedule> get schedules => List.unmodifiable(_schedules);
@@ -112,6 +187,7 @@ class MedicationController extends ChangeNotifier {
       await _repository.setChosenGuest(false);
       await pullFromCloud(merge: true);
       await syncNow();
+      _startRealtimeSync();
     } catch (e) {
       _syncState = SyncState.error;
       _lastSyncError = e.toString();
@@ -134,6 +210,7 @@ class MedicationController extends ChangeNotifier {
       await _repository.setChosenGuest(false);
       await pullFromCloud(merge: true);
       _syncState = SyncState.synced;
+      _startRealtimeSync();
     } catch (e) {
       _syncState = SyncState.error;
       _lastSyncError = e.toString();
@@ -155,6 +232,7 @@ class MedicationController extends ChangeNotifier {
       _hasChosenGuest = false;
       await _repository.setChosenGuest(false);
       await syncNow();
+      _startRealtimeSync();
     } catch (e) {
       _syncState = SyncState.error;
       _lastSyncError = e.toString();
@@ -165,6 +243,7 @@ class MedicationController extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    _stopRealtimeSync();
     await _cloudSync.signOut();
     _hasChosenGuest = false;
     await _repository.setChosenGuest(false);
@@ -333,6 +412,14 @@ class MedicationController extends ChangeNotifier {
     }
 
     _syncState = _cloudSync.isConfigured ? SyncState.synced : SyncState.localOnly;
+    if (isSignedInWithAccount) {
+      try {
+        await pullFromCloud(merge: true);
+      } catch (e) {
+        debugPrint('Initial cloud pull skipped: $e');
+      }
+      _startRealtimeSync();
+    }
     _isLoading = false;
     notifyListeners();
   }
@@ -714,6 +801,7 @@ class MedicationController extends ChangeNotifier {
     if (med.isActive) {
       await _notifications.rescheduleForMedication(med);
     }
+    await _autoPushIfSignedIn();
     notifyListeners();
   }
 
@@ -732,6 +820,7 @@ class MedicationController extends ChangeNotifier {
     if (updated.isActive) {
       await _notifications.rescheduleForMedication(updated);
     }
+    await _autoPushIfSignedIn();
     notifyListeners();
   }
 
@@ -743,6 +832,13 @@ class MedicationController extends ChangeNotifier {
     _doseLogs.removeWhere((_, log) => log.medicationId == id);
     await _repository.saveMedications(_medications);
     await _repository.saveDoseLogs(_doseLogs);
+    if (isSignedInWithAccount) {
+      try {
+        await _cloudSync.deleteRemoteMedication(id);
+      } catch (e) {
+        debugPrint('Remote delete skipped: $e');
+      }
+    }
     notifyListeners();
   }
 
@@ -812,6 +908,7 @@ class MedicationController extends ChangeNotifier {
     }
 
     await _repository.saveDoseLogs(_doseLogs);
+    await _autoPushIfSignedIn();
     notifyListeners();
   }
 

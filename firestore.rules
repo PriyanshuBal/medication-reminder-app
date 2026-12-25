@@ -35,6 +35,13 @@ rules_version = '2';
 //   - createdAt: timestamp | ISO-8601 string (required, immutable on update)
 //   - updatedAt: timestamp | ISO-8601 string (optional)
 //   - isDeleted: bool (optional)
+//   - composition: string (optional, 0..500 chars)
+//   - ownerId: null | string (optional, 1..128 chars)
+//   - mealRelation: string (optional, 'none' | 'before_food' | 'with_food' | 'after_food')
+//   - recurrence: string (optional, 'daily' | 'every_n_days' | 'weekly')
+//   - intervalDays: int (optional, 1..365)
+//   - startDate: null | YYYY-MM-DD | timestamp | ISO-8601 string (optional)
+//   - endDate: null | YYYY-MM-DD | timestamp | ISO-8601 string (optional)
 //
 // Subcollection: users/{uid}/dose_logs/{doseLogId}
 // Document ID: Dose log ID (must match `id` field)
@@ -311,7 +318,14 @@ service cloud.firestore {
         'notes',
         'createdAt',
         'updatedAt',
-        'isDeleted'
+        'isDeleted',
+        'composition',
+        'ownerId',
+        'mealRelation',
+        'recurrence',
+        'intervalDays',
+        'startDate',
+        'endDate'
       ];
       let requiredKeys = [
         'id',
@@ -337,6 +351,17 @@ service cloud.firestore {
         'drops',
         'inhaler'
       ];
+      let allowedMealRelations = [
+        'none',
+        'before_food',
+        'with_food',
+        'after_food'
+      ];
+      let allowedRecurrences = [
+        'daily',
+        'every_n_days',
+        'weekly'
+      ];
 
       return hasOnlyAllowedFields(data, allowedKeys) &&
         hasRequiredFields(data, requiredKeys) &&
@@ -356,7 +381,14 @@ service cloud.firestore {
         isValidString(data.notes, 0, 1000) &&
         isValidDateOrTimestamp(data.createdAt) &&
         (!('updatedAt' in data) || isValidDateOrTimestamp(data.updatedAt)) &&
-        (!('isDeleted' in data) || data.isDeleted is bool);
+        (!('isDeleted' in data) || data.isDeleted is bool) &&
+        (!('composition' in data) || isValidString(data.composition, 0, 500)) &&
+        (!('ownerId' in data) || isValidNullableString(data.ownerId, 1, 128)) &&
+        (!('mealRelation' in data) || (data.mealRelation is string && data.mealRelation in allowedMealRelations)) &&
+        (!('recurrence' in data) || (data.recurrence is string && data.recurrence in allowedRecurrences)) &&
+        (!('intervalDays' in data) || isValidIntInRange(data.intervalDays, 1, 365)) &&
+        (!('startDate' in data) || isValidNullableCalendarDateOrTimestamp(data.startDate)) &&
+        (!('endDate' in data) || isValidNullableCalendarDateOrTimestamp(data.endDate));
     }
 
     function isValidDoseLog(data, doseLogId) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -173,7 +174,7 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
       {
         if (currentUserEmail != null) 'email': currentUserEmail,
         'themeMode': themeMode,
-        'schemaVersion': 1,
+        'schemaVersion': 2,
         'createdAt': nowIso,
         'updatedAt': nowIso,
       },
@@ -214,6 +215,85 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
     }
 
     return (medications: medications, doseLogs: doseLogs);
+  }
+
+  @override
+  Stream<({List<Medication> medications, Map<String, DoseLog> doseLogs})>
+      watchSnapshot() {
+    final uid = currentUserId;
+    if (!_configured || uid == null) {
+      return const Stream.empty();
+    }
+
+    final userRef = _firestore.collection('users').doc(uid);
+    List<Medication> latestMeds = const [];
+    Map<String, DoseLog> latestLogs = const {};
+    var medsReady = false;
+    var logsReady = false;
+
+    late StreamController<
+        ({List<Medication> medications, Map<String, DoseLog> doseLogs})> ctrl;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? medsSub;
+    StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? logsSub;
+
+    void emitIfReady() {
+      if (!ctrl.isClosed && (medsReady || logsReady)) {
+        ctrl.add((medications: latestMeds, doseLogs: latestLogs));
+      }
+    }
+
+    ctrl = StreamController(
+      onListen: () {
+        medsSub = userRef.collection('medications').snapshots().listen(
+          (snap) {
+            latestMeds = snap.docs
+                .map((doc) => Medication.fromJson(doc.data()))
+                .toList();
+            medsReady = true;
+            emitIfReady();
+          },
+          onError: (Object e) {
+            debugPrint('Realtime medications stream error: $e');
+          },
+        );
+        logsSub = userRef.collection('dose_logs').snapshots().listen(
+          (snap) {
+            final map = <String, DoseLog>{};
+            for (final doc in snap.docs) {
+              final log = DoseLog.fromJson(doc.data());
+              map[DoseLog.buildId(
+                log.medicationId,
+                log.scheduledDateTime.toLocal(),
+              )] = log;
+            }
+            latestLogs = map;
+            logsReady = true;
+            emitIfReady();
+          },
+          onError: (Object e) {
+            debugPrint('Realtime dose_logs stream error: $e');
+          },
+        );
+      },
+      onCancel: () async {
+        await medsSub?.cancel();
+        await logsSub?.cancel();
+      },
+    );
+
+    return ctrl.stream;
+  }
+
+  @override
+  Future<void> deleteRemoteMedication(String medicationId) async {
+    final uid = currentUserId;
+    if (!_configured || uid == null) return;
+    await _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('medications')
+        .doc(medicationId)
+        .delete();
   }
 
   @override

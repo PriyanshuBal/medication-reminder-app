@@ -51,6 +51,13 @@ abstract class CloudSyncAdapter {
   Future<({List<Medication> medications, Map<String, DoseLog> doseLogs})>
       pullSnapshot();
 
+  /// Watches realtime updates for the signed-in user's medications & dose logs.
+  Stream<({List<Medication> medications, Map<String, DoseLog> doseLogs})>
+      watchSnapshot();
+
+  /// Deletes a single medication document from the user's cloud collection.
+  Future<void> deleteRemoteMedication(String medicationId);
+
   /// Publishes a newly created caregiver invite & single-use lookup hash.
   Future<void> publishShareGrant({
     required ShareGrant grant,
@@ -140,6 +147,13 @@ class UnconfiguredCloudSyncAdapter implements CloudSyncAdapter {
       throw StateError(
         'Cloud Firestore is not yet connected.',
       );
+
+  @override
+  Stream<({List<Medication> medications, Map<String, DoseLog> doseLogs})>
+      watchSnapshot() => const Stream.empty();
+
+  @override
+  Future<void> deleteRemoteMedication(String medicationId) async {}
 
   @override
   Future<void> publishShareGrant({

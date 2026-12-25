@@ -168,32 +168,74 @@ class FirebaseSyncAdapter implements CloudSyncAdapter {
     final userRef = _firestore.collection('users').doc(uid);
     final nowIso = DateTime.now().toUtc().toIso8601String();
 
-    final batch = _firestore.batch();
-    batch.set(
-      userRef,
-      {
-        if (currentUserEmail != null) 'email': currentUserEmail,
-        'themeMode': themeMode,
-        'schemaVersion': 2,
-        'createdAt': nowIso,
-        'updatedAt': nowIso,
-      },
-      SetOptions(merge: true),
-    );
+    // Never overwrite immutable `createdAt` on existing user docs — doing so
+    // causes firestore.rules `areImmutableFieldsUnchanged(['createdAt'])` to
+    // reject the entire batch (user doc + all medications + all dose logs).
+    final userSnap = await userRef.get();
+    final userData = <String, dynamic>{
+      if (currentUserEmail != null && currentUserEmail!.isNotEmpty)
+        'email': currentUserEmail,
+      'themeMode': themeMode,
+      'schemaVersion': 2,
+      if (!userSnap.exists) 'createdAt': nowIso,
+      'updatedAt': nowIso,
+    };
+
+    // Fetch existing medication IDs & createdAt values so updates always
+    // preserve immutable `createdAt` even across UTC/local format differences.
+    final existingMedsSnap = await userRef.collection('medications').get();
+    final existingCreatedAtById = <String, dynamic>{
+      for (final doc in existingMedsSnap.docs)
+        if (doc.data().containsKey('createdAt'))
+          doc.id: doc.data()['createdAt'],
+    };
+
+    final ops = <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data})>[
+      (ref: userRef, data: userData),
+    ];
 
     for (final med in medications) {
       final ref = userRef.collection('medications').doc(med.id);
-      final data = med.toJson()..['updatedAt'] = nowIso;
-      batch.set(ref, data, SetOptions(merge: true));
+      final data = med.toJson()
+        ..['ownerId'] = uid
+        ..['createdAt'] = existingCreatedAtById.containsKey(med.id)
+            ? existingCreatedAtById[med.id]
+            : med.createdAt.toUtc().toIso8601String()
+        ..['updatedAt'] = nowIso;
+      if (med.startDate != null) {
+        data['startDate'] = med.startDate!.toUtc().toIso8601String();
+      }
+      if (med.endDate != null) {
+        data['endDate'] = med.endDate!.toUtc().toIso8601String();
+      }
+      ops.add((ref: ref, data: data));
     }
 
     for (final log in doseLogs.values) {
       final ref = userRef.collection('dose_logs').doc(log.id);
-      final data = log.toJson()..['updatedAt'] = nowIso;
-      batch.set(ref, data, SetOptions(merge: true));
+      final data = log.toJson()
+        ..['scheduledDateTime'] =
+            log.scheduledDateTime.toUtc().toIso8601String()
+        ..['updatedAt'] = nowIso;
+      if (log.actionDateTime != null) {
+        data['actionDateTime'] = log.actionDateTime!.toUtc().toIso8601String();
+      }
+      if (log.snoozedUntil != null) {
+        data['snoozedUntil'] = log.snoozedUntil!.toUtc().toIso8601String();
+      }
+      ops.add((ref: ref, data: data));
     }
 
-    await batch.commit();
+    // Firestore enforces a max of 500 writes per batch; commit in chunks of 400.
+    const chunkSize = 400;
+    for (var i = 0; i < ops.length; i += chunkSize) {
+      final batch = _firestore.batch();
+      final end = (i + chunkSize < ops.length) ? i + chunkSize : ops.length;
+      for (var j = i; j < end; j++) {
+        batch.set(ops[j].ref, ops[j].data, SetOptions(merge: true));
+      }
+      await batch.commit();
+    }
   }
 
   @override

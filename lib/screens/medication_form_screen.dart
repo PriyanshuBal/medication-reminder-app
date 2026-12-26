@@ -378,7 +378,7 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
                               Icons.document_scanner_rounded,
                               size: 18,
                             ),
-                            label: const Text('SCAN / OCR'),
+                            label: const Text('Scan Label'),
                             style: FilledButton.styleFrom(
                               minimumSize: Size(0, minTapTarget),
                               padding: const EdgeInsets.symmetric(vertical: 12),

@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import '../layout/adaptive_layout.dart';
 import '../layout/breakpoints.dart';
 import '../providers/medication_controller.dart';
+import '../services/partner_attribution_service.dart';
+import '../services/telemetry_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/data_backup_sheet.dart';
 import '../widgets/hud_components.dart';
@@ -22,6 +24,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _partnerCodeController = TextEditingController();
 
   bool _isCreateMode = true;
   bool _obscurePassword = true;
@@ -29,9 +32,39 @@ class _AuthScreenState extends State<AuthScreen> {
   String? _errorMessage;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.isLaunchGate) {
+      TelemetryService.instance.logEvent('onboarding_auth_shown');
+    }
+    _loadSavedPartnerCode();
+  }
+
+  Future<void> _loadSavedPartnerCode() async {
+    final saved = await PartnerAttributionService.instance.loadPartnerCode();
+    if (mounted && saved != null && _partnerCodeController.text.isEmpty) {
+      _partnerCodeController.text = saved;
+    }
+  }
+
+  Future<String?> _persistPartnerCodeIfPresent() async {
+    final raw = _partnerCodeController.text.trim();
+    if (raw.isEmpty) return null;
+    final valid = await PartnerAttributionService.instance.savePartnerCode(raw);
+    if (valid != null) {
+      await TelemetryService.instance.logEvent(
+        'partner_code_attributed',
+        partnerCode: valid,
+      );
+    }
+    return valid;
+  }
+
+  @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _partnerCodeController.dispose();
     super.dispose();
   }
 
@@ -44,6 +77,7 @@ class _AuthScreenState extends State<AuthScreen> {
     });
 
     try {
+      final partnerCode = await _persistPartnerCodeIfPresent();
       if (_isCreateMode) {
         await controller.createOrLinkAccount(
           email: _emailController.text.trim(),
@@ -55,6 +89,11 @@ class _AuthScreenState extends State<AuthScreen> {
           password: _passwordController.text,
         );
       }
+      await TelemetryService.instance.logEvent(
+        'auth_signed_in',
+        method: 'email',
+        partnerCode: partnerCode,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -83,7 +122,13 @@ class _AuthScreenState extends State<AuthScreen> {
     });
 
     try {
+      final partnerCode = await _persistPartnerCodeIfPresent();
       await controller.signInWithGoogle();
+      await TelemetryService.instance.logEvent(
+        'auth_signed_in',
+        method: 'google',
+        partnerCode: partnerCode,
+      );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -101,6 +146,12 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _continueAsGuest() async {
+    final partnerCode = await _persistPartnerCodeIfPresent();
+    await TelemetryService.instance.logEvent(
+      'onboarding_guest_chosen',
+      partnerCode: partnerCode,
+    );
+    if (!mounted) return;
     final controller = context.read<MedicationController>();
     await controller.continueAsGuest();
     if (!mounted) return;
@@ -502,6 +553,16 @@ class _AuthScreenState extends State<AuthScreen> {
                             }
                             return null;
                           },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _partnerCodeController,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Partner code (optional)',
+                            hintText: 'e.g. CLINIC01',
+                            prefixIcon: Icon(Icons.qr_code_2_rounded),
+                          ),
                         ),
                         if (_errorMessage != null) ...[
                           const SizedBox(height: 12),

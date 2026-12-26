@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../widgets/adherence_ring.dart';
 import '../widgets/dose_card.dart';
 import '../widgets/hud_components.dart';
+import '../widgets/update_banner.dart';
 import 'auth_screen.dart';
 import 'medication_form_screen.dart';
 
@@ -187,6 +188,8 @@ class TodayScreen extends StatelessWidget {
             ),
           ),
         ),
+        // In-app update notification banner (visible only when a newer signed release exists).
+        const SliverToBoxAdapter(child: UpdateBanner()),
         // Responsive 7-day HUD week strip (Monday..Sunday, zero clipping on narrow Android screens).
         SliverToBoxAdapter(
           child: Padding(

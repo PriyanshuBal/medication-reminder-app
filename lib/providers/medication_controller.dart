@@ -16,6 +16,7 @@ import '../services/schedule_engine.dart';
 import '../services/sharing_service.dart';
 import '../services/storage_service.dart';
 import '../services/sync_coordinator.dart';
+import '../services/telemetry_service.dart';
 
 class DayAdherenceSummary {
   const DayAdherenceSummary({
@@ -495,6 +496,7 @@ class MedicationController extends ChangeNotifier {
     );
     _auditEvents = [..._auditEvents, audit];
     await _repository.saveAuditEvents(_auditEvents);
+    unawaited(TelemetryService.instance.logEvent('pdf_exported'));
     notifyListeners();
     return bytes;
   }
@@ -561,6 +563,7 @@ class MedicationController extends ChangeNotifier {
         debugPrint('Remote invite publish skipped: $e');
       }
     }
+    unawaited(TelemetryService.instance.logEvent('caregiver_invite_created'));
     notifyListeners();
     return (grant: created.grant, oneTimeToken: created.oneTimeToken);
   }
@@ -602,6 +605,7 @@ class MedicationController extends ChangeNotifier {
       await _repository.saveShareGrants(_shareGrants);
     }
 
+    unawaited(TelemetryService.instance.logEvent('caregiver_invite_accepted'));
     notifyListeners();
     return activated;
   }
@@ -840,6 +844,7 @@ class MedicationController extends ChangeNotifier {
     if (med.isActive) {
       await _notifications.rescheduleForMedication(med);
     }
+    unawaited(TelemetryService.instance.logEvent('medication_added'));
     notifyListeners();
     if (isSignedInWithAccount && !_applyingRemoteSnapshot) {
       unawaited(
@@ -959,6 +964,7 @@ class MedicationController extends ChangeNotifier {
     }
 
     await _repository.saveDoseLogs(_doseLogs);
+    unawaited(TelemetryService.instance.logEvent('dose_logged'));
     notifyListeners();
 
     if (isSignedInWithAccount && !_applyingRemoteSnapshot) {

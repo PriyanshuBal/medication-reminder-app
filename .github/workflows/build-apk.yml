@@ -103,9 +103,27 @@ jobs:
           path: build/app/outputs/mapping/release/mapping.txt
           retention-days: 30
 
+      - name: Check optional Firebase & WIF secrets
+        id: check-secrets
+        env:
+          GCP_WIF_PROVIDER: ${{ secrets.GCP_WIF_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+        run: |
+          if [ -n "$GCP_WIF_PROVIDER" ] && [ -n "$GCP_SERVICE_ACCOUNT" ]; then
+            echo "has_wif=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_wif=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$FIREBASE_APP_ID" ]; then
+            echo "has_firebase_app_id=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_firebase_app_id=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Authenticate to Google Cloud via Workload Identity Federation
         id: gcp-auth
-        if: ${{ secrets.GCP_WIF_PROVIDER != '' && secrets.GCP_SERVICE_ACCOUNT != '' }}
+        if: steps.check-secrets.outputs.has_wif == 'true'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
@@ -116,7 +134,7 @@ jobs:
           github.event_name == 'push' &&
           (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
           steps.gcp-auth.outcome == 'success' &&
-          secrets.FIREBASE_APP_ID != ''
+          steps.check-secrets.outputs.has_firebase_app_id == 'true'
         env:
           FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
           TESTER_GROUP: ${{ secrets.FIREBASE_TESTER_GROUP || 'testers' }}
@@ -130,7 +148,7 @@ jobs:
       - name: Upload R8 mapping file to Firebase Crashlytics
         if: >-
           steps.gcp-auth.outcome == 'success' &&
-          secrets.FIREBASE_APP_ID != '' &&
+          steps.check-secrets.outputs.has_firebase_app_id == 'true' &&
           hashFiles('build/app/outputs/mapping/release/mapping.txt') != ''
         env:
           FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}

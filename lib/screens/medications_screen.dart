@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../layout/adaptive_layout.dart';
 import '../layout/breakpoints.dart';
 import '../models/medication.dart';
+import '../models/schedule.dart';
 import '../providers/medication_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/data_backup_sheet.dart';
@@ -25,9 +26,11 @@ class MedicationsScreen extends StatefulWidget {
   State<MedicationsScreen> createState() => _MedicationsScreenState();
 }
 
+enum _MedFilter { all, active, lowStock, paused }
+
 class _MedicationsScreenState extends State<MedicationsScreen> {
   String _searchQuery = '';
-  bool _showLowStockOnly = false;
+  _MedFilter _filter = _MedFilter.all;
   String? _selectedMedId;
 
   @override
@@ -40,13 +43,25 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
     final query = _searchQuery.trim().toLowerCase();
 
     final meds = controller.medications.where((med) {
-      if (_showLowStockOnly && !med.isLowStock) return false;
+      switch (_filter) {
+        case _MedFilter.active:
+          if (!med.isActive) return false;
+        case _MedFilter.lowStock:
+          if (!med.isLowStock) return false;
+        case _MedFilter.paused:
+          if (med.isActive) return false;
+        case _MedFilter.all:
+          break;
+      }
       if (query.isEmpty) return true;
       return med.name.toLowerCase().contains(query) ||
           med.instructions.toLowerCase().contains(query) ||
           med.form.label.toLowerCase().contains(query);
     }).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+    final activeMeds = meds.where((m) => m.isActive).toList();
+    final pausedMeds = meds.where((m) => !m.isActive).toList();
 
     final selectedMed = isExpanded && meds.isNotEmpty
         ? (meds.where((m) => m.id == _selectedMedId).firstOrNull ?? meds.first)
@@ -176,7 +191,7 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
               children: [
                 TextField(
                   decoration: const InputDecoration(
-                    hintText: 'Search inventory...',
+                    hintText: 'Search medications...',
                     prefixIcon: Icon(Icons.search_rounded),
                   ),
                   onChanged: (value) => setState(() => _searchQuery = value),
@@ -188,40 +203,44 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      FilterChip(
-                        label: Text(
-                          'ALL (${controller.medications.length})',
-                          style: AppTheme.hudLabelStyle(
-                            context,
-                            fontSize: 10.5,
-                            color: !_showLowStockOnly
-                                ? theme.colorScheme.primary
-                                : theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        selected: !_showLowStockOnly,
+                      ChoiceChip(
+                        label: Text('All (${controller.medications.length})'),
+                        selected: _filter == _MedFilter.all,
+                        showCheckmark: false,
                         onSelected: (_) =>
-                            setState(() => _showLowStockOnly = false),
+                            setState(() => _filter = _MedFilter.all),
                       ),
-                      FilterChip(
+                      ChoiceChip(
+                        label: Text(
+                          'Active (${controller.activeMedications.length})',
+                        ),
+                        selected: _filter == _MedFilter.active,
+                        showCheckmark: false,
+                        onSelected: (_) =>
+                            setState(() => _filter = _MedFilter.active),
+                      ),
+                      ChoiceChip(
                         avatar: const Icon(
                           Icons.warning_amber_rounded,
                           size: 15,
                           color: AppTheme.lowStockAmber,
                         ),
                         label: Text(
-                          'LOW STOCK (${controller.lowStockMedications.length})',
-                          style: AppTheme.hudLabelStyle(
-                            context,
-                            fontSize: 10.5,
-                            color: _showLowStockOnly
-                                ? AppTheme.lowStockAmber
-                                : theme.colorScheme.onSurfaceVariant,
-                          ),
+                          'Low Stock (${controller.lowStockMedications.length})',
                         ),
-                        selected: _showLowStockOnly,
-                        onSelected: (selected) =>
-                            setState(() => _showLowStockOnly = selected),
+                        selected: _filter == _MedFilter.lowStock,
+                        showCheckmark: false,
+                        onSelected: (_) =>
+                            setState(() => _filter = _MedFilter.lowStock),
+                      ),
+                      ChoiceChip(
+                        label: Text(
+                          'Paused (${controller.medications.where((m) => !m.isActive).length})',
+                        ),
+                        selected: _filter == _MedFilter.paused,
+                        showCheckmark: false,
+                        onSelected: (_) =>
+                            setState(() => _filter = _MedFilter.paused),
                       ),
                       ActionChip(
                         avatar: Icon(
@@ -235,7 +254,6 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                             context,
                             fontSize: 10.2,
                             color: theme.colorScheme.primary,
-                            letterSpacing: 0.6,
                           ),
                         ),
                         onPressed: () => ExportScheduleSheet.show(context),
@@ -293,37 +311,114 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
               ),
             ),
           )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
-            sliver: SliverList.separated(
-              itemCount: meds.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final med = meds[index];
-                return AnimatedHudEntrance(
-                  delayMs: index * 40,
-                  child: _MedicationListCard(
-                    medication: med,
-                    isSelected: isExpanded && selectedMed?.id == med.id,
-                    onTap: () {
-                      if (isExpanded) {
-                        setState(() => _selectedMedId = med.id);
-                      } else {
-                        widget.onEditMedication(med);
-                      }
-                    },
-                    onEdit: () => widget.onEditMedication(med),
-                    onToggleActive: () =>
-                        controller.toggleMedicationActive(med.id),
-                    onRefill: () =>
-                        _showRefillDialog(context, controller, med),
-                    onDelete: () => _confirmDelete(context, controller, med),
+        else ...[
+          if (activeMeds.isNotEmpty) ...[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Text(
+                  'ACTIVE',
+                  style: AppTheme.hudLabelStyle(
+                    context,
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurfaceVariant,
+                    letterSpacing: 0.9,
                   ),
-                );
-              },
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList.separated(
+                itemCount: activeMeds.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final med = activeMeds[index];
+                  return AnimatedHudEntrance(
+                    delayMs: index * 35,
+                    child: _MedicationListCard(
+                      medication: med,
+                      isSelected: isExpanded && selectedMed?.id == med.id,
+                      onTap: () {
+                        if (isExpanded) {
+                          setState(() => _selectedMedId = med.id);
+                        } else {
+                          widget.onEditMedication(med);
+                        }
+                      },
+                      onEdit: () => widget.onEditMedication(med),
+                      onToggleActive: () =>
+                          controller.toggleMedicationActive(med.id),
+                      onRefill: () =>
+                          _showRefillDialog(context, controller, med),
+                      onDelete: () => _confirmDelete(context, controller, med),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+          if (pausedMeds.isNotEmpty) ...[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+                child: Text(
+                  'PAUSED',
+                  style: AppTheme.hudLabelStyle(
+                    context,
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurfaceVariant,
+                    letterSpacing: 0.9,
+                  ),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList.separated(
+                itemCount: pausedMeds.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final med = pausedMeds[index];
+                  return AnimatedHudEntrance(
+                    delayMs: index * 35,
+                    child: _MedicationListCard(
+                      medication: med,
+                      isSelected: isExpanded && selectedMed?.id == med.id,
+                      onTap: () {
+                        if (isExpanded) {
+                          setState(() => _selectedMedId = med.id);
+                        } else {
+                          widget.onEditMedication(med);
+                        }
+                      },
+                      onEdit: () => widget.onEditMedication(med),
+                      onToggleActive: () =>
+                          controller.toggleMedicationActive(med.id),
+                      onRefill: () =>
+                          _showRefillDialog(context, controller, med),
+                      onDelete: () => _confirmDelete(context, controller, med),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 120),
+              child: Center(
+                child: Text(
+                  'Swipe right to edit · Swipe left to delete on Today',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ),
           ),
+        ],
       ],
       ),
     );
@@ -472,143 +567,170 @@ class _MedicationListCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final timesLabel = medication.scheduleTimes
-        .map((t) => t.toFormattedString())
-        .join(', ');
+    final isDark = theme.brightness == Brightness.dark;
+    final dosesPerDay =
+        medication.scheduleTimes.isEmpty ? 1 : medication.scheduleTimes.length;
+    final daysLeft = (medication.stockCount / dosesPerDay).floor();
+    final stockProgress = (daysLeft / 30.0).clamp(0.0, 1.0);
+    final stockColor = medication.isLowStock
+        ? AppTheme.lowStockAmber
+        : (daysLeft <= 3
+            ? AppTheme.statusSkipped
+            : (isDark ? AppTheme.statusTaken : AppTheme.statusTakenLight));
+
+    final nextTime = _nextDoseTimeLabel(medication);
+    final mealLabel = medication.mealRelation != MealRelation.none
+        ? ' • ${medication.mealRelation.label}'
+        : '';
 
     return GlassHudCard(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+      padding: const EdgeInsets.all(14),
       accentColor: isSelected
           ? theme.colorScheme.primary
           : medication.isActive
               ? medication.color
               : theme.colorScheme.onSurfaceVariant,
-      showCornerTicks: isSelected,
+      showCornerTicks: false,
       onTap: onTap ?? onEdit,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Opacity(
-                opacity: medication.isActive ? 1 : 0.4,
-                child: MedicationIcon(
+      child: Opacity(
+        opacity: medication.isActive ? 1.0 : 0.62,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                MedicationIcon(
                   form: medication.form,
                   color: medication.color,
-                  size: 46,
+                  size: 44,
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      medication.name,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: medication.isActive
-                            ? null
-                            : theme.colorScheme.onSurfaceVariant,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        medication.name,
+                        softWrap: true,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${medication.dosageLabel} • ${medication.form.label}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      if (medication.isActive && nextTime != null) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          'Next: $nextTime$mealLabel',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (medication.isLowStock && medication.isActive) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilledButton(
+                      onPressed: onRefill,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.lowStockAmber,
+                        foregroundColor: Colors.black,
+                        minimumSize: const Size(56, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        textStyle: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      child: const Text('Refill'),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${medication.dosageLabel}  •  ${medication.form.label}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w500,
+                  ),
+                ],
+                Switch(
+                  value: medication.isActive,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: (_) => onToggleActive(),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: 'More options',
+                  icon: Icon(
+                    Icons.more_horiz_rounded,
+                    color: theme.colorScheme.onSurfaceVariant,
+                    size: 20,
+                  ),
+                  onSelected: (value) {
+                    if (value == 'edit') onEdit();
+                    if (value == 'refill') onRefill();
+                    if (value == 'delete') onDelete();
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    PopupMenuItem(value: 'refill', child: Text('Refill')),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text(
+                        'Delete',
+                        style: TextStyle(color: AppTheme.statusSkipped),
                       ),
                     ),
                   ],
                 ),
-              ),
-              Switch(
-                value: medication.isActive,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onChanged: (_) => onToggleActive(),
+              ],
+            ),
+            if (medication.isActive) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: stockProgress,
+                        minHeight: 5,
+                        backgroundColor:
+                            theme.colorScheme.onSurface.withValues(alpha: 0.1),
+                        valueColor: AlwaysStoppedAnimation<Color>(stockColor),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    daysLeft <= 0 ? 'Out of stock' : '~$daysLeft days left',
+                    style: AppTheme.hudLabelStyle(
+                      context,
+                      fontSize: 10.5,
+                      color: stockColor,
+                    ),
+                  ),
+                ],
               ),
             ],
-          ),
-          const SizedBox(height: 11),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              _InfoTag(
-                icon: Icons.schedule_rounded,
-                label: timesLabel.isEmpty ? 'NO TIMES' : timesLabel,
-              ),
-              _InfoTag(
-                icon: Icons.calendar_today_rounded,
-                label: medication.scheduleSummary.toUpperCase(),
-              ),
-              _InfoTag(
-                icon: medication.isLowStock
-                    ? Icons.warning_amber_rounded
-                    : Icons.inventory_2_outlined,
-                label: '${medication.stockCount} LEFT',
-                color: medication.isLowStock ? AppTheme.lowStockAmber : null,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Divider(
-            height: 1,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.08),
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            alignment: WrapAlignment.end,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 4,
-            runSpacing: 4,
-            children: [
-              TextButton.icon(
-                onPressed: onRefill,
-                icon: const Icon(Icons.add_box_outlined, size: 16),
-                label: const Text('REFILL'),
-                style: TextButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  textStyle: AppTheme.hudLabelStyle(context, fontSize: 10.2),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('EDIT'),
-                style: TextButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  textStyle: AppTheme.hudLabelStyle(context, fontSize: 10.2),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Delete',
-                onPressed: onDelete,
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  size: 19,
-                  color: AppTheme.statusSkipped,
-                ),
-                style: IconButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
+  }
+
+  String? _nextDoseTimeLabel(Medication med) {
+    if (med.scheduleTimes.isEmpty) return null;
+    final now = DateTime.now();
+    final nowMins = now.hour * 60 + now.minute;
+    for (final t in med.scheduleTimes) {
+      if (t.totalMinutes >= nowMins) return t.toFormattedString();
+    }
+    return med.scheduleTimes.first.toFormattedString();
   }
 }
 
@@ -739,54 +861,6 @@ class _MedicationDetailPane extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoTag extends StatelessWidget {
-  const _InfoTag({
-    required this.icon,
-    required this.label,
-    this.color,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final effectiveColor = color ?? theme.colorScheme.onSurfaceVariant;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: effectiveColor.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: effectiveColor.withValues(alpha: 0.24),
-          width: 0.8,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12.5, color: effectiveColor),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(
-              label,
-              style: AppTheme.monoStyle(
-                context,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: effectiveColor,
-                letterSpacing: 0.3,
-              ),
-            ),
           ),
         ],
       ),

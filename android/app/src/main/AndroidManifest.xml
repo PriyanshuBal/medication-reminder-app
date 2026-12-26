@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
-        android:label="medication_reminder_app"
+        android:label="MedPulse"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

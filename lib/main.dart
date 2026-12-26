@@ -43,7 +43,7 @@ class MedicationReminderApp extends StatelessWidget {
           }
 
           return MaterialApp(
-            title: 'Medication Reminder',
+            title: 'MedPulse',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.lightTheme(),
             darkTheme: AppTheme.darkTheme(),

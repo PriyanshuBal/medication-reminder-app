@@ -137,14 +137,7 @@ class NotificationService {
     } else if (!target.isAfter(now)) {
       target = target.add(const Duration(days: 1));
     }
-    return tz.TZDateTime(
-      tz.local,
-      target.year,
-      target.month,
-      target.day,
-      target.hour,
-      target.minute,
-    );
+    return tz.TZDateTime.from(target, tz.local);
   }
 
   /// Computes all upcoming local wall-clock alarm instants for [medication]
@@ -173,14 +166,7 @@ class NotificationService {
         results.add((
           date: day,
           time: time,
-          scheduled: tz.TZDateTime(
-            tz.local,
-            candidate.year,
-            candidate.month,
-            candidate.day,
-            candidate.hour,
-            candidate.minute,
-          ),
+          scheduled: tz.TZDateTime.from(candidate, tz.local),
         ));
       }
     }

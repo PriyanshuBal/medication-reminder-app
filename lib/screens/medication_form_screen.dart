@@ -124,7 +124,7 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Auto-filled "${result.name}" from ${result.source}.'),
+        content: Text('Added "${result.name}".'),
       ),
     );
   }

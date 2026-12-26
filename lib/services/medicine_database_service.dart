@@ -244,10 +244,11 @@ class MedicineDatabaseService {
       }
     }
 
-    // 2. Live online NIH RxTerms + OpenFDA matches.
+    // 2. Live online NIH RxTerms + OpenFDA NDC + NLM RxNorm matches.
     final fetched = await Future.wait([
       _searchRxTerms(trimmed),
       _searchOpenFdaByName(trimmed),
+      _searchRxNorm(trimmed),
     ]);
 
     for (final list in fetched) {
@@ -260,7 +261,7 @@ class MedicineDatabaseService {
       }
     }
 
-    return results.take(24).toList();
+    return results.take(40).toList();
   }
 
   /// Parses raw OCR text captured from a medicine strip/box into candidate
@@ -293,6 +294,7 @@ class MedicineDatabaseService {
       final online = await Future.wait([
         _searchRxTerms(queryLine),
         _searchOpenFdaByName(queryLine),
+        _searchRxNorm(queryLine),
       ]);
       for (final list in online) {
         for (final item in list) {
@@ -373,6 +375,49 @@ class MedicineDatabaseService {
     }
   }
 
+  Future<List<MedicineLookupResult>> _searchRxNorm(String query) async {
+    try {
+      final uri = Uri.https(
+        'rxnav.nlm.nih.gov',
+        '/REST/drugs.json',
+        {'name': query},
+      );
+      final res = await _client.get(uri).timeout(_timeout);
+      if (res.statusCode != 200) return const [];
+      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+      final group = decoded['drugGroup'] as Map<String, dynamic>?;
+      final conceptGroups = group?['conceptGroup'] as List<dynamic>? ?? const [];
+      final out = <MedicineLookupResult>[];
+      for (final cg in conceptGroups) {
+        if (cg is! Map) continue;
+        final props = cg['conceptProperties'] as List<dynamic>? ?? const [];
+        for (final prop in props) {
+          if (prop is! Map) continue;
+          final rawName = (prop['name'] as String? ?? '').trim();
+          final synonym = (prop['synonym'] as String? ?? '').trim();
+          if (rawName.isEmpty) continue;
+          final display = synonym.isNotEmpty ? synonym : rawName;
+          final strength = parseStrength(display);
+          out.add(
+            MedicineLookupResult(
+              name: display,
+              genericName: rawName,
+              dosage: strength.dosage,
+              unit: strength.unit,
+              form: parseForm(display),
+              source: 'Directory',
+            ),
+          );
+          if (out.length >= 16) return out;
+        }
+      }
+      return out;
+    } catch (e) {
+      debugPrint('RxNorm search error: $e');
+      return const [];
+    }
+  }
+
   Future<List<MedicineLookupResult>> _searchOpenFdaByName(String query) async {
     try {
       final sanitized = query.replaceAll('"', '').trim();
@@ -381,7 +426,7 @@ class MedicineDatabaseService {
         '/drug/ndc.json',
         {
           'search': 'brand_name:"$sanitized"* OR generic_name:"$sanitized"*',
-          'limit': '8',
+          'limit': '15',
         },
       );
       final res = await _client.get(uri).timeout(_timeout);

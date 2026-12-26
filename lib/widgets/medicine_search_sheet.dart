@@ -171,23 +171,10 @@ class _MedicineSearchSheetState extends State<MedicineSearchSheet> {
                                 ],
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: accent.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                item.source.toUpperCase(),
-                                style: AppTheme.hudLabelStyle(
-                                  context,
-                                  fontSize: 8.5,
-                                  color: accent,
-                                ),
-                              ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: theme.colorScheme.onSurfaceVariant,
+                              size: 20,
                             ),
                           ],
                         ),

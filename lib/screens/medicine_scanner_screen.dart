@@ -5,7 +5,6 @@ import 'package:image_picker/image_picker.dart';
 import '../layout/adaptive_layout.dart';
 import '../layout/breakpoints.dart';
 import '../services/medicine_database_service.dart';
-import '../theme/app_theme.dart';
 import '../widgets/hud_components.dart';
 import '../widgets/medication_icon.dart';
 
@@ -239,23 +238,10 @@ class _MedicineScannerScreenState extends State<MedicineScannerScreen> {
                               ],
                             ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: accent.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              item.source,
-                              style: AppTheme.hudLabelStyle(
-                                context,
-                                fontSize: 10,
-                                color: accent,
-                              ),
-                            ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: theme.colorScheme.onSurfaceVariant,
+                            size: 20,
                           ),
                         ],
                       ),

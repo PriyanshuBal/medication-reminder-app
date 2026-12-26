@@ -12,6 +12,7 @@ import '../widgets/adherence_ring.dart';
 import '../widgets/dose_card.dart';
 import '../widgets/hud_components.dart';
 import 'auth_screen.dart';
+import 'medication_form_screen.dart';
 
 class TodayScreen extends StatelessWidget {
   const TodayScreen({super.key, required this.onAddMedication});
@@ -407,36 +408,51 @@ class TodayScreen extends StatelessWidget {
                           final dose = grouped[period]![index];
                           return AnimatedHudEntrance(
                             delayMs: index * 60,
-                            child: DoseCard(
+                            child: _SwipeableProtocolCard(
                               dose: dose,
-                              onTake: () {
-                                controller.logDoseStatus(
-                                  dose,
-                                  DoseStatus.taken,
-                                );
-                                _showSnack(
-                                  context,
-                                  'Logged ${dose.medication.name} as taken',
-                                );
-                              },
-                              onSkip: () {
-                                controller.logDoseStatus(
-                                  dose,
-                                  DoseStatus.skipped,
-                                );
-                                _showSnack(
-                                  context,
-                                  'Skipped ${dose.medication.name}',
-                                );
-                              },
-                              onSnooze: () =>
-                                  _showSnoozeSheet(context, controller, dose),
-                              onUndo: () {
-                                controller.logDoseStatus(
-                                  dose,
-                                  DoseStatus.pending,
-                                );
-                              },
+                              onEdit: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => MedicationFormScreen(
+                                    existing: dose.medication,
+                                  ),
+                                ),
+                              ),
+                              onDelete: () => _confirmDeleteDoseMed(
+                                context,
+                                controller,
+                                dose,
+                              ),
+                              child: DoseCard(
+                                dose: dose,
+                                onTake: () {
+                                  controller.logDoseStatus(
+                                    dose,
+                                    DoseStatus.taken,
+                                  );
+                                  _showSnack(
+                                    context,
+                                    'Logged ${dose.medication.name} as taken',
+                                  );
+                                },
+                                onSkip: () {
+                                  controller.logDoseStatus(
+                                    dose,
+                                    DoseStatus.skipped,
+                                  );
+                                  _showSnack(
+                                    context,
+                                    'Skipped ${dose.medication.name}',
+                                  );
+                                },
+                                onSnooze: () =>
+                                    _showSnoozeSheet(context, controller, dose),
+                                onUndo: () {
+                                  controller.logDoseStatus(
+                                    dose,
+                                    DoseStatus.pending,
+                                  );
+                                },
+                              ),
                             ),
                           );
                         },
@@ -458,6 +474,38 @@ class TodayScreen extends StatelessWidget {
       'Evening' => Icons.wb_twilight_rounded,
       _ => Icons.nights_stay_outlined,
     };
+  }
+
+  void _confirmDeleteDoseMed(
+    BuildContext context,
+    MedicationController controller,
+    ScheduledDose dose,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${dose.medication.name}?'),
+        content: const Text(
+          'This removes the medication and cancels its scheduled reminders.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.statusSkipped,
+            ),
+            onPressed: () {
+              controller.deleteMedication(dose.medication.id);
+              Navigator.of(ctx).pop();
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showSnack(BuildContext context, String message) {
@@ -737,6 +785,82 @@ class _WeekStrip extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _SwipeableProtocolCard extends StatelessWidget {
+  const _SwipeableProtocolCard({
+    required this.dose,
+    required this.onEdit,
+    required this.onDelete,
+    required this.child,
+  });
+
+  final ScheduledDose dose;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Dismissible(
+      key: ValueKey('dose_swipe_${dose.id}'),
+      direction: DismissDirection.horizontal,
+      background: Container(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(
+          color: accent,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.edit_rounded, color: Colors.white),
+            SizedBox(width: 8),
+            Text(
+              'Edit',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+      secondaryBackground: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(
+          color: AppTheme.statusSkipped,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Delete',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            SizedBox(width: 8),
+            Icon(Icons.delete_rounded, color: Colors.white),
+          ],
+        ),
+      ),
+      confirmDismiss: (direction) async {
+        if (direction == DismissDirection.startToEnd) {
+          onEdit();
+        } else if (direction == DismissDirection.endToStart) {
+          onDelete();
+        }
+        return false;
+      },
+      child: child,
     );
   }
 }

@@ -334,28 +334,6 @@ class DoseCard extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            AdaptiveFocusHover(
-                              child: IconButton.outlined(
-                                tooltip: 'Skip dose',
-                                onPressed: onSkip,
-                                icon: const Icon(Icons.close_rounded, size: 18),
-                                style: IconButton.styleFrom(
-                                  minimumSize: Size(
-                                    minTapTargetForPlatform(context),
-                                    minTapTargetForPlatform(context),
-                                  ),
-                                  foregroundColor: AppTheme.statusSkipped,
-                                  side: BorderSide(
-                                    color: AppTheme.statusSkipped
-                                        .withValues(alpha: 0.42),
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                              ),
-                            ),
                           ],
                         ),
                     ],

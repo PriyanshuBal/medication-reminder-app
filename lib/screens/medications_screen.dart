@@ -303,22 +303,78 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                 final med = meds[index];
                 return AnimatedHudEntrance(
                   delayMs: index * 50,
-                  child: _MedicationListCard(
-                    medication: med,
-                    isSelected: isExpanded && selectedMed?.id == med.id,
-                    onTap: () {
-                      if (isExpanded) {
-                        setState(() => _selectedMedId = med.id);
-                      } else {
+                  child: Dismissible(
+                    key: ValueKey('med_card_${med.id}'),
+                    direction: DismissDirection.horizontal,
+                    background: Container(
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.edit_rounded, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text(
+                            'Edit',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    secondaryBackground: Container(
+                      alignment: Alignment.centerRight,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: BoxDecoration(
+                        color: AppTheme.statusSkipped,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Delete',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          Icon(Icons.delete_rounded, color: Colors.white),
+                        ],
+                      ),
+                    ),
+                    confirmDismiss: (direction) async {
+                      if (direction == DismissDirection.startToEnd) {
                         widget.onEditMedication(med);
+                      } else if (direction == DismissDirection.endToStart) {
+                        _confirmDelete(context, controller, med);
                       }
+                      return false;
                     },
-                    onEdit: () => widget.onEditMedication(med),
-                    onToggleActive: () =>
-                        controller.toggleMedicationActive(med.id),
-                    onRefill: () =>
-                        _showRefillDialog(context, controller, med),
-                    onDelete: () => _confirmDelete(context, controller, med),
+                    child: _MedicationListCard(
+                      medication: med,
+                      isSelected: isExpanded && selectedMed?.id == med.id,
+                      onTap: () {
+                        if (isExpanded) {
+                          setState(() => _selectedMedId = med.id);
+                        } else {
+                          widget.onEditMedication(med);
+                        }
+                      },
+                      onEdit: () => widget.onEditMedication(med),
+                      onToggleActive: () =>
+                          controller.toggleMedicationActive(med.id),
+                      onRefill: () =>
+                          _showRefillDialog(context, controller, med),
+                      onDelete: () => _confirmDelete(context, controller, med),
+                    ),
                   ),
                 );
               },

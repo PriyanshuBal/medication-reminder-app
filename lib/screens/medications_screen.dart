@@ -332,29 +332,15 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
               sliver: SliverList.separated(
                 itemCount: activeMeds.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, index) {
-                  final med = activeMeds[index];
-                  return AnimatedHudEntrance(
-                    delayMs: index * 35,
-                    child: _MedicationListCard(
-                      medication: med,
-                      isSelected: isExpanded && selectedMed?.id == med.id,
-                      onTap: () {
-                        if (isExpanded) {
-                          setState(() => _selectedMedId = med.id);
-                        } else {
-                          widget.onEditMedication(med);
-                        }
-                      },
-                      onEdit: () => widget.onEditMedication(med),
-                      onToggleActive: () =>
-                          controller.toggleMedicationActive(med.id),
-                      onRefill: () =>
-                          _showRefillDialog(context, controller, med),
-                      onDelete: () => _confirmDelete(context, controller, med),
-                    ),
-                  );
-                },
+                itemBuilder: (context, index) => _buildSwipeableMedCard(
+                  context,
+                  controller,
+                  theme,
+                  activeMeds[index],
+                  index,
+                  isExpanded,
+                  selectedMed,
+                ),
               ),
             ),
           ],
@@ -378,29 +364,15 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
               sliver: SliverList.separated(
                 itemCount: pausedMeds.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, index) {
-                  final med = pausedMeds[index];
-                  return AnimatedHudEntrance(
-                    delayMs: index * 35,
-                    child: _MedicationListCard(
-                      medication: med,
-                      isSelected: isExpanded && selectedMed?.id == med.id,
-                      onTap: () {
-                        if (isExpanded) {
-                          setState(() => _selectedMedId = med.id);
-                        } else {
-                          widget.onEditMedication(med);
-                        }
-                      },
-                      onEdit: () => widget.onEditMedication(med),
-                      onToggleActive: () =>
-                          controller.toggleMedicationActive(med.id),
-                      onRefill: () =>
-                          _showRefillDialog(context, controller, med),
-                      onDelete: () => _confirmDelete(context, controller, med),
-                    ),
-                  );
-                },
+                itemBuilder: (context, index) => _buildSwipeableMedCard(
+                  context,
+                  controller,
+                  theme,
+                  pausedMeds[index],
+                  index,
+                  isExpanded,
+                  selectedMed,
+                ),
               ),
             ),
           ],
@@ -409,7 +381,7 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 120),
               child: Center(
                 child: Text(
-                  'Swipe right to edit · Swipe left to delete on Today',
+                  'Swipe right to edit · Swipe left to delete',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -455,6 +427,89 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSwipeableMedCard(
+    BuildContext context,
+    MedicationController controller,
+    ThemeData theme,
+    Medication med,
+    int index,
+    bool isExpanded,
+    Medication? selectedMed,
+  ) {
+    return AnimatedHudEntrance(
+      delayMs: index * 35,
+      child: Dismissible(
+        key: ValueKey('med_swipe_${med.id}'),
+        direction: DismissDirection.horizontal,
+        background: Container(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primary,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.edit_rounded, color: Colors.white),
+              SizedBox(width: 8),
+              Text(
+                'Edit',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        secondaryBackground: Container(
+          alignment: Alignment.centerRight,
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          decoration: BoxDecoration(
+            color: AppTheme.statusSkipped,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Delete',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              SizedBox(width: 8),
+              Icon(Icons.delete_rounded, color: Colors.white),
+            ],
+          ),
+        ),
+        confirmDismiss: (direction) async {
+          if (direction == DismissDirection.startToEnd) {
+            widget.onEditMedication(med);
+          } else if (direction == DismissDirection.endToStart) {
+            _confirmDelete(context, controller, med);
+          }
+          return false;
+        },
+        child: _MedicationListCard(
+          medication: med,
+          isSelected: isExpanded && selectedMed?.id == med.id,
+          // Remove direct tap-to-edit on cards; swipe right edits,
+          // swipe left deletes. On expanded tablets, tapping selects detail pane.
+          onTap: isExpanded
+              ? () => setState(() => _selectedMedId = med.id)
+              : null,
+          onEdit: () => widget.onEditMedication(med),
+          onToggleActive: () => controller.toggleMedicationActive(med.id),
+          onRefill: () => _showRefillDialog(context, controller, med),
+          onDelete: () => _confirmDelete(context, controller, med),
+        ),
       ),
     );
   }
@@ -591,7 +646,7 @@ class _MedicationListCard extends StatelessWidget {
               ? medication.color
               : theme.colorScheme.onSurfaceVariant,
       showCornerTicks: false,
-      onTap: onTap ?? onEdit,
+      onTap: onTap,
       child: Opacity(
         opacity: medication.isActive ? 1.0 : 0.62,
         child: Column(
@@ -662,30 +717,6 @@ class _MedicationListCard extends StatelessWidget {
                   value: medication.isActive,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   onChanged: (_) => onToggleActive(),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: 'More options',
-                  icon: Icon(
-                    Icons.more_horiz_rounded,
-                    color: theme.colorScheme.onSurfaceVariant,
-                    size: 20,
-                  ),
-                  onSelected: (value) {
-                    if (value == 'edit') onEdit();
-                    if (value == 'refill') onRefill();
-                    if (value == 'delete') onDelete();
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    PopupMenuItem(value: 'refill', child: Text('Refill')),
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text(
-                        'Delete',
-                        style: TextStyle(color: AppTheme.statusSkipped),
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),

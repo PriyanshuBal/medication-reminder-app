@@ -218,7 +218,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
-                          'ANALYTICS // 30-DAY WINDOW',
+                          'Last 30 Days',
                           style: AppTheme.hudLabelStyle(
                             context,
                             fontSize: 10,

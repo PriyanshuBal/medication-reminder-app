@@ -214,7 +214,7 @@ class _HomeShellState extends State<HomeShell> {
                       if (isExtended) ...[
                         const SizedBox(width: 10),
                         Text(
-                          'MEDCORE',
+                          'Medications',
                           style: AppTheme.hudLabelStyle(
                             context,
                             fontSize: 12,

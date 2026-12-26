@@ -81,7 +81,7 @@ class TodayScreen extends StatelessWidget {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              'MEDCORE // ${DateFormat('EEE, MMM d').format(selectedDate).toUpperCase()}',
+                              DateFormat('EEEE, MMM d').format(selectedDate),
                               style: AppTheme.hudLabelStyle(
                                 context,
                                 fontSize: 10,
@@ -234,8 +234,8 @@ class TodayScreen extends StatelessWidget {
                       Expanded(
                         child: Text(
                           lowStock.length == 1
-                              ? 'LOW STOCK // ${lowStock.first.name.toUpperCase()} (${lowStock.first.stockCount} LEFT)'
-                              : 'LOW STOCK // ${lowStock.length} MEDICATIONS REQUIRE REFILL',
+                              ? 'Low stock: ${lowStock.first.name} (${lowStock.first.stockCount} left)'
+                              : 'Low stock: ${lowStock.length} medications need refill',
                           style: AppTheme.hudLabelStyle(
                             context,
                             fontSize: 10.2,
@@ -648,7 +648,7 @@ class TodayScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'SNOOZE // ${dose.medication.name.toUpperCase()}',
+                  'Snooze ${dose.medication.name}',
                   style: AppTheme.hudLabelStyle(
                     ctx,
                     fontSize: 12,
@@ -925,7 +925,7 @@ class _DailyProgressCard extends StatelessWidget {
                   runSpacing: 4,
                   children: [
                     Text(
-                      'DAILY TELEMETRY',
+                      "Today's Progress",
                       style: AppTheme.hudLabelStyle(
                         context,
                         fontSize: 9.5,

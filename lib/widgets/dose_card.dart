@@ -238,8 +238,8 @@ class DoseCard extends StatelessWidget {
                                 Flexible(
                                   child: Text(
                                     status == DoseStatus.taken
-                                        ? 'LOGGED // TAKEN'
-                                        : 'LOGGED // SKIPPED',
+                                        ? 'Taken'
+                                        : 'Skipped',
                                     softWrap: true,
                                     style: AppTheme.hudLabelStyle(
                                       context,

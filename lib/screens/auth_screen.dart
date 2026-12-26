@@ -166,7 +166,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       BreathingGlowDot(color: accent, size: 6.5),
                       const SizedBox(width: 8),
                       Text(
-                        'MEDCORE // SECURE SYNC',
+                        'Secure Cloud Sync',
                         style: AppTheme.hudLabelStyle(
                           context,
                           fontSize: 10.5,
@@ -220,8 +220,8 @@ class _AuthScreenState extends State<AuthScreen> {
                           children: [
                             Text(
                               controller.isCloudConfigured
-                                  ? 'FIREBASE // ONLINE'
-                                  : 'FIREBASE // CONFIG PENDING',
+                                  ? 'Cloud Sync Active'
+                                  : 'Cloud Sync Unavailable',
                               style: AppTheme.hudLabelStyle(
                                 context,
                                 fontSize: 10.5,

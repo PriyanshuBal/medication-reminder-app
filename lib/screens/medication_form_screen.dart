@@ -423,7 +423,7 @@ class _MedicationFormScreenState extends State<MedicationFormScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'PREVIEW // ${_form.label.toUpperCase()}',
+                                _form.label,
                                 style: AppTheme.hudLabelStyle(
                                   context,
                                   fontSize: 9.2,

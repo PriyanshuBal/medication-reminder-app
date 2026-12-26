@@ -195,8 +195,8 @@ class _MedicineScannerScreenState extends State<MedicineScannerScreen>
         foregroundColor: Colors.white,
         title: Text(
           _mode == _ScanMode.textOcr
-              ? 'OCR // SCAN MEDICINE LABEL'
-              : 'SCANNER // BARCODE & NDC',
+              ? 'Scan Medicine Label'
+              : 'Scan Barcode',
           style: AppTheme.hudLabelStyle(
             context,
             fontSize: 11.5,

@@ -148,7 +148,7 @@ class _CaregiverViewScreenState extends State<CaregiverViewScreen> {
                               runSpacing: 6,
                               children: [
                                 Text(
-                                  'GRANTED SCOPE // ${scope.label.toUpperCase()}',
+                                  'Access: ${scope.label}',
                                   style: AppTheme.hudLabelStyle(
                                     context,
                                     fontSize: 10.5,

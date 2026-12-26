@@ -245,7 +245,7 @@ class _DataBackupSheetState extends State<DataBackupSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'STORAGE INSPECTION // SCHEMA V${inspection.schemaVersion}',
+                          'Local Storage',
                           style: AppTheme.hudLabelStyle(
                             context,
                             fontSize: 9.5,

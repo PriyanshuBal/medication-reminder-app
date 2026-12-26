@@ -1,43 +1,43 @@
 import 'package:flutter/material.dart';
 
 class AppTheme {
-  // ── Dark Mode: Deep Obsidian & Electric Cyan HUD ──
-  static const Color darkBackground = Color(0xFF07090D);
-  static const Color darkSurface = Color(0xFF0D1219);
-  static const Color darkCard = Color(0xFF111822);
-  static const Color darkCardElevated = Color(0xFF161F2D);
+  // ── Dark Mode: Apple Health Grouped Dark ──
+  static const Color darkBackground = Color(0xFF000000);
+  static const Color darkSurface = Color(0xFF1C1C1E);
+  static const Color darkCard = Color(0xFF1C1C1E);
+  static const Color darkCardElevated = Color(0xFF2C2C2E);
 
-  static const Color cyanAccent = Color(0xFF00E5FF);
-  static const Color neonBlue = Color(0xFF3B82F6);
-  static const Color cyberPurple = Color(0xFF9D6BFF);
+  static const Color cyanAccent = Color(0xFF0A84FF); // iOS System Blue
+  static const Color neonBlue = Color(0xFF5E5CE6); // iOS Indigo
+  static const Color cyberPurple = Color(0xFFBF5AF2); // iOS Purple
 
-  // ── Light Mode: Crisp Lab Frost HUD ──
-  static const Color lightBackground = Color(0xFFEEF3F8);
-  static const Color lightSurface = Color(0xFFF6F9FC);
+  // ── Light Mode: Apple Health Grouped Light ──
+  static const Color lightBackground = Color(0xFFF2F2F7);
+  static const Color lightSurface = Color(0xFFFFFFFF);
   static const Color lightCard = Color(0xFFFFFFFF);
-  static const Color lightCyanAccent = Color(0xFF007A8C);
-  static const Color lightBlue = Color(0xFF2563EB);
-  static const Color lightPurple = Color(0xFF6D28D9);
+  static const Color lightCyanAccent = Color(0xFF007AFF); // iOS Blue Light
+  static const Color lightBlue = Color(0xFF5856D6);
+  static const Color lightPurple = Color(0xFFAF52DE);
 
-  // ── Semantic Status Colors ──
-  static const Color statusTaken = Color(0xFF00D68F);
-  static const Color statusTakenLight = Color(0xFF0E9F6E);
-  static const Color statusSkipped = Color(0xFFFF4D6A);
-  static const Color statusSnoozed = Color(0xFFFFB020);
-  static const Color statusPending = Color(0xFF7B8FA6);
-  static const Color lowStockAmber = Color(0xFFF59E0B);
+  // ── Semantic Status Colors (iOS System Palette) ──
+  static const Color statusTaken = Color(0xFF30D158);
+  static const Color statusTakenLight = Color(0xFF34C759);
+  static const Color statusSkipped = Color(0xFFFF453A);
+  static const Color statusSnoozed = Color(0xFFFF9F0A);
+  static const Color statusPending = Color(0xFF8E8E93);
+  static const Color lowStockAmber = Color(0xFFFF9F0A);
 
   static const Color primaryTeal = cyanAccent;
 
   static const List<Color> medicationPalette = [
-    Color(0xFF00E5FF), // Electric Cyan
-    Color(0xFF3B82F6), // Neon Blue
-    Color(0xFF9D6BFF), // Cyber Purple
-    Color(0xFF00D68F), // Bio Emerald
-    Color(0xFFFFB020), // Solar Amber
-    Color(0xFFFF4D6A), // Pulse Coral
-    Color(0xFF22D3EE), // Sky Cyan
-    Color(0xFF818CF8), // Soft Indigo
+    Color(0xFF0A84FF), // Blue
+    Color(0xFF30D158), // Green
+    Color(0xFFBF5AF2), // Purple
+    Color(0xFFFF9F0A), // Orange
+    Color(0xFFFF453A), // Red
+    Color(0xFF64D2FF), // Sky
+    Color(0xFF5E5CE6), // Indigo
+    Color(0xFFFF375F), // Pink
   ];
 
   static const List<FontFeature> tabularFigures = [
@@ -49,7 +49,7 @@ class AppTheme {
     double fontSize = 12,
     FontWeight fontWeight = FontWeight.w600,
     Color? color,
-    double letterSpacing = 0.6,
+    double letterSpacing = 0.0,
   }) {
     final theme = Theme.of(context);
     return TextStyle(
@@ -57,17 +57,16 @@ class AppTheme {
       fontWeight: fontWeight,
       color: color ?? theme.colorScheme.onSurface,
       letterSpacing: letterSpacing,
-      fontFamilyFallback: const ['Consolas', 'Roboto Mono', 'monospace'],
       fontFeatures: tabularFigures,
     );
   }
 
   static TextStyle hudLabelStyle(
     BuildContext context, {
-    double fontSize = 10.5,
-    FontWeight fontWeight = FontWeight.w700,
+    double fontSize = 11,
+    FontWeight fontWeight = FontWeight.w600,
     Color? color,
-    double letterSpacing = 1.4,
+    double letterSpacing = 0.3,
   }) {
     final theme = Theme.of(context);
     return TextStyle(
@@ -75,7 +74,6 @@ class AppTheme {
       fontWeight: fontWeight,
       color: color ?? theme.colorScheme.onSurfaceVariant,
       letterSpacing: letterSpacing,
-      fontFamilyFallback: const ['Consolas', 'Roboto Mono', 'monospace'],
       fontFeatures: tabularFigures,
     );
   }
@@ -83,16 +81,16 @@ class AppTheme {
   static ThemeData darkTheme() {
     const colorScheme = ColorScheme.dark(
       primary: cyanAccent,
-      onPrimary: Color(0xFF041318),
+      onPrimary: Colors.white,
       secondary: neonBlue,
       onSecondary: Colors.white,
       tertiary: cyberPurple,
       surface: darkSurface,
-      onSurface: Color(0xFFEAF3FA),
-      onSurfaceVariant: Color(0xFF8DA2B8),
+      onSurface: Color(0xFFFFFFFF),
+      onSurfaceVariant: Color(0xFF98989D),
       error: statusSkipped,
-      outline: Color(0xFF1E2D3D),
-      outlineVariant: Color(0xFF162230),
+      outline: Color(0xFF38383A),
+      outlineVariant: Color(0xFF2C2C2E),
     );
 
     return ThemeData(
@@ -102,31 +100,31 @@ class AppTheme {
       scaffoldBackgroundColor: darkBackground,
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
-        foregroundColor: Color(0xFFEAF3FA),
+        foregroundColor: Colors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          fontSize: 21,
+          fontSize: 22,
           fontWeight: FontWeight.w700,
-          color: Color(0xFFEAF3FA),
-          letterSpacing: -0.2,
+          color: Colors.white,
+          letterSpacing: -0.4,
         ),
       ),
       cardTheme: CardThemeData(
-        color: darkCard.withValues(alpha: 0.88),
+        color: darkCard,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: cyanAccent.withValues(alpha: 0.16), width: 1),
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFF2C2C2E), width: 0.7),
         ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: darkCardElevated,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: cyanAccent.withValues(alpha: 0.22)),
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Color(0xFF38383A), width: 0.7),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(

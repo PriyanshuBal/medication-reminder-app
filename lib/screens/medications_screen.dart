@@ -77,7 +77,7 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                           const SizedBox(width: 6),
                           Flexible(
                             child: Text(
-                              'INVENTORY // ${controller.activeMedications.length} ACTIVE',
+                              '${controller.activeMedications.length} Active',
                               style: AppTheme.hudLabelStyle(
                                 context,
                                 fontSize: 10,

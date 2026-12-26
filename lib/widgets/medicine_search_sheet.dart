@@ -80,7 +80,7 @@ class _MedicineSearchSheetState extends State<MedicineSearchSheet> {
                   BreathingGlowDot(color: accent, size: 7),
                   const SizedBox(width: 8),
                   Text(
-                    'DATABASE // INDIA DB + OPENFDA + RXTERMS',
+                    'Medicine Directory',
                     style: AppTheme.hudLabelStyle(
                       context,
                       fontSize: 10.2,

@@ -207,4 +207,24 @@ void main() {
     expect(await storage.loadMedications(), isEmpty);
     expect(await storage.loadDoseLogs(), isEmpty);
   });
+
+  test('nextAlarmDateTime preserves exact wall-clock hour and minute', () {
+    final now = DateTime(2026, 12, 26, 5, 0);
+    final scheduled = NotificationService.nextAlarmDateTime(
+      time: const DoseTime(hour: 6, minute: 0),
+      nowOverride: now,
+    );
+    expect(scheduled.hour, 6);
+    expect(scheduled.minute, 0);
+    expect(scheduled.day, 26);
+
+    // After 6:00 AM it advances to the next day at exactly 6:00 AM.
+    final nextDay = NotificationService.nextAlarmDateTime(
+      time: const DoseTime(hour: 6, minute: 0),
+      nowOverride: DateTime(2026, 12, 26, 6, 1),
+    );
+    expect(nextDay.hour, 6);
+    expect(nextDay.minute, 0);
+    expect(nextDay.day, 27);
+  });
 }

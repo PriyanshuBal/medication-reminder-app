@@ -81,35 +81,48 @@ class NotificationService {
   }
 
   /// Configures `tz.local` from the device's real `DateTime.now().timeZoneOffset`
-  /// so scheduled wall-clock alarms match the user's local time (e.g. IST +05:30)
-  /// instead of defaulting to UTC.
-  void _configureLocalTimeZone() {
+  /// using the location's **current** live offset at `nowUtc`, so scheduled
+  /// wall-clock alarms match the phone's exact clock (never shifted early/late).
+  void _configureLocalTimeZone({DateTime? nowOverride}) {
     tz.initializeTimeZones();
-    final deviceOffsetMs = DateTime.now().timeZoneOffset.inMilliseconds;
+    final nowLocal = nowOverride ?? DateTime.now();
+    final deviceOffsetMs = nowLocal.timeZoneOffset.inMilliseconds;
     if (deviceOffsetMs == 0) {
       tz.setLocalLocation(tz.UTC);
       return;
     }
 
+    // Prefer exact known IST for +05:30 (19800000 ms).
+    if (deviceOffsetMs == 19800000) {
+      tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
+      return;
+    }
+
+    final nowMs = nowLocal.toUtc().millisecondsSinceEpoch;
     tz.Location? bestMatch;
+    tz.Location? fallbackMatch;
     for (final loc in tz.timeZoneDatabase.locations.values) {
-      if (loc.currentTimeZone.offset.inMilliseconds != deviceOffsetMs) continue;
-      if (loc.name == 'Asia/Kolkata' && deviceOffsetMs == 19800000) {
-        bestMatch = loc;
-        break;
-      }
+      final liveOffsetMs = loc.timeZone(nowMs).offset.inMilliseconds;
+      if (liveOffsetMs != deviceOffsetMs) continue;
       if (loc.name.contains('/') && !loc.name.startsWith('Etc/')) {
         bestMatch ??= loc;
+        // Prefer a location without DST transitions if available.
+        if (loc.transitionAt.isEmpty) {
+          bestMatch = loc;
+          break;
+        }
+      } else {
+        fallbackMatch ??= loc;
       }
     }
-    if (bestMatch != null) {
-      tz.setLocalLocation(bestMatch);
+    final chosen = bestMatch ?? fallbackMatch;
+    if (chosen != null) {
+      tz.setLocalLocation(chosen);
     }
   }
 
   /// Computes the exact next local wall-clock `TZDateTime` for a medication alarm
-  /// using Dart's native local `DateTime.now()`, guaranteeing accuracy even in
-  /// non-UTC / half-hour offset timezones (e.g., `+05:30`, `+05:45`).
+  /// preserving the exact user-selected `hour` and `minute` in `tz.local`.
   static tz.TZDateTime nextAlarmDateTime({
     required DoseTime time,
     int? weekday,
@@ -124,7 +137,14 @@ class NotificationService {
     } else if (!target.isAfter(now)) {
       target = target.add(const Duration(days: 1));
     }
-    return tz.TZDateTime.from(target, tz.local);
+    return tz.TZDateTime(
+      tz.local,
+      target.year,
+      target.month,
+      target.day,
+      target.hour,
+      target.minute,
+    );
   }
 
   /// Computes all upcoming local wall-clock alarm instants for [medication]
@@ -153,7 +173,14 @@ class NotificationService {
         results.add((
           date: day,
           time: time,
-          scheduled: tz.TZDateTime.from(candidate, tz.local),
+          scheduled: tz.TZDateTime(
+            tz.local,
+            candidate.year,
+            candidate.month,
+            candidate.day,
+            candidate.hour,
+            candidate.minute,
+          ),
         ));
       }
     }
@@ -529,6 +556,8 @@ class NotificationService {
       await initialize();
     }
     if (!_initialized) return;
+    // Re-sync local timezone before scheduling in case device timezone changed.
+    _configureLocalTimeZone();
     await cancelForMedication(medication);
     if (!medication.isActive) return;
 
